@@ -27,6 +27,9 @@ class EmployeeController extends ChangeNotifier {
   String? _errorMessage;
   String _searchQuery = '';
   EmployeeFilter _activeFilter = EmployeeFilter.all;
+  String? _selectedRole;
+  String? _joinedFrom;
+  String? _joinedTo;
   final Set<int> _deletingIds = {};
   bool _disposed = false;
 
@@ -36,6 +39,19 @@ class EmployeeController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
   EmployeeFilter get activeFilter => _activeFilter;
+  String? get selectedRole => _selectedRole;
+  String? get joinedFrom => _joinedFrom;
+  String? get joinedTo => _joinedTo;
+
+  List<String> get availableRoles {
+    final roles = _employees.map((e) => e.designation).toSet().toList()..sort();
+    return roles;
+  }
+
+  int get extraFilterCount =>
+      (_selectedRole != null ? 1 : 0) +
+      (_joinedFrom != null ? 1 : 0) +
+      (_joinedTo != null ? 1 : 0);
 
   bool isDeleting(int id) => _deletingIds.contains(id);
 
@@ -65,7 +81,9 @@ class EmployeeController extends ChangeNotifier {
       employee.joiningDate.compareTo(fiveYearCutoff) < 0;
 
   bool get hasActiveFilters =>
-      _searchQuery.trim().isNotEmpty || _activeFilter != EmployeeFilter.all;
+      _searchQuery.trim().isNotEmpty ||
+      _activeFilter != EmployeeFilter.all ||
+      extraFilterCount > 0;
 
   List<Employee> get filteredEmployees {
     final query = _searchQuery.trim().toLowerCase();
@@ -79,6 +97,15 @@ class EmployeeController extends ChangeNotifier {
       };
 
       if (!matchesFilter) {
+        return false;
+      }
+      if (_selectedRole != null && employee.designation != _selectedRole) {
+        return false;
+      }
+      if (_joinedFrom != null && employee.joiningDate.compareTo(_joinedFrom!) < 0) {
+        return false;
+      }
+      if (_joinedTo != null && employee.joiningDate.compareTo(_joinedTo!) > 0) {
         return false;
       }
       if (query.isEmpty) {
@@ -124,12 +151,35 @@ class EmployeeController extends ChangeNotifier {
     _notify();
   }
 
+  void setRoleFilter(String? role) {
+    final normalized = (role != null && role.trim().isNotEmpty) ? role : null;
+    if (_selectedRole == normalized) {
+      return;
+    }
+    _selectedRole = normalized;
+    _notify();
+  }
+
+  void setDateRange({String? from, String? to}) {
+    final nextFrom = (from != null && from.trim().isNotEmpty) ? from : null;
+    final nextTo = (to != null && to.trim().isNotEmpty) ? to : null;
+    if (_joinedFrom == nextFrom && _joinedTo == nextTo) {
+      return;
+    }
+    _joinedFrom = nextFrom;
+    _joinedTo = nextTo;
+    _notify();
+  }
+
   void clearFilters() {
     if (!hasActiveFilters) {
       return;
     }
     _searchQuery = '';
     _activeFilter = EmployeeFilter.all;
+    _selectedRole = null;
+    _joinedFrom = null;
+    _joinedTo = null;
     _notify();
   }
 
@@ -141,6 +191,9 @@ class EmployeeController extends ChangeNotifier {
     _errorMessage = null;
     _searchQuery = '';
     _activeFilter = EmployeeFilter.all;
+    _selectedRole = null;
+    _joinedFrom = null;
+    _joinedTo = null;
     _deletingIds.clear();
     _notify();
   }

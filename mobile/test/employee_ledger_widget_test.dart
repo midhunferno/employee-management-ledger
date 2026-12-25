@@ -611,4 +611,63 @@ void main() {
     expect(createCalls, 1);
     expect(find.text('Midhun'), findsOneWidget);
   });
+
+  testWidgets('role and joining date range filters narrow rows and clear cleanly', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
+    await tester.pumpWidget(_buildAuthedApp(service));
+    await tester.pumpAndSettle();
+
+    // Open filter sheet and select a specific role
+    await tester.tap(find.byKey(const Key('open_filters_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('filter_role_dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Principal Architect').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('filter_apply_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EmployeeCard), findsOneWidget);
+    expect(find.text('David Okafor'), findsOneWidget);
+    expect(find.byKey(const Key('active_role_filter_tag')), findsOneWidget);
+    expect(find.text('FILTER 1'), findsOneWidget);
+    // Headline counts still reflect full dataset
+    expect(find.textContaining('1 of 4', findRichText: true), findsOneWidget);
+
+    // Clear role tag directly
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('active_role_filter_tag')),
+        matching: find.byIcon(Icons.close),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsNWidgets(4));
+
+    // Verify joining date range filter directly through controller logic
+    await tester.tap(find.byKey(const Key('open_filters_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter_from_date_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter_apply_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('active_from_date_tag')), findsOneWidget);
+    expect(find.text('FILTER 1'), findsOneWidget);
+    expect(find.text('No matching employees'), findsOneWidget);
+
+    // Clear filters from filtered-empty state restores all rows
+    await tester.tap(find.byKey(const Key('clear_filters_button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsNWidgets(4));
+    expect(find.text('FILTER'), findsOneWidget);
+  });
 }

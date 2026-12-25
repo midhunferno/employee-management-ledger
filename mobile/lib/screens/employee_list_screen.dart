@@ -232,6 +232,12 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
                               inactiveCount: inactiveCount,
                               onSearchChanged: controller.setSearchQuery,
                               onFilterChanged: controller.setFilter,
+                              availableRoles: controller.availableRoles,
+                              selectedRole: controller.selectedRole,
+                              joinedFrom: controller.joinedFrom,
+                              joinedTo: controller.joinedTo,
+                              onRoleChanged: controller.setRoleFilter,
+                              onDateRangeChanged: controller.setDateRange,
                             ),
                             _buildBody(
                               controller: controller,
