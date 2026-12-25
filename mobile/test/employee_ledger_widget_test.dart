@@ -447,4 +447,115 @@ void main() {
     expect(find.byKey(const Key('veteran_badge_2')), findsNothing);
     expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
   });
+
+  testWidgets('form auto-capitalizes text fields, enforces all required fields, strong email, and duplicate check', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var createCalls = 0;
+    final service = FakeEmployeeApiService(
+      initialEmployees: _sampleEmployees(),
+      createHandler: (payload) async {
+        createCalls += 1;
+        return Employee(
+          id: 50,
+          name: payload.name,
+          email: payload.email.toLowerCase(),
+          designation: payload.designation,
+          department: payload.department,
+          joiningDate: payload.joiningDate,
+          isActive: payload.isActive,
+          tenureYears: 0,
+          tenureMonths: 0,
+          isHighlighted: false,
+        );
+      },
+    );
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('add_employee_button')));
+    await tester.pumpAndSettle();
+
+    // Auto-capitalizes first letter of each word while keeping acronyms & email intact
+    await tester.enterText(find.byKey(const Key('form_name_field')), 'midhun al-mansoor');
+    await tester.enterText(find.byKey(const Key('form_email_field')), 'midhunferno19@gmail.com');
+    await tester.enterText(find.byKey(const Key('form_designation_field')), 'VP testing');
+    await tester.enterText(find.byKey(const Key('form_department_field')), 'testing qa');
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('form_name_field'))).controller!.text,
+      'Midhun Al-Mansoor',
+    );
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('form_email_field'))).controller!.text,
+      'midhunferno19@gmail.com',
+    );
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('form_designation_field'))).controller!.text,
+      'VP Testing',
+    );
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('form_department_field'))).controller!.text,
+      'Testing Qa',
+    );
+
+    // Clearing all fields including joining date triggers required errors
+    await tester.enterText(find.byKey(const Key('form_name_field')), '');
+    await tester.enterText(find.byKey(const Key('form_email_field')), '');
+    await tester.enterText(find.byKey(const Key('form_designation_field')), '');
+    await tester.enterText(find.byKey(const Key('form_department_field')), '');
+    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '');
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Name is required.'), findsOneWidget);
+    expect(find.text('Email is required.'), findsOneWidget);
+    expect(find.text('Designation is required.'), findsOneWidget);
+    expect(find.text('Department is required.'), findsOneWidget);
+    expect(find.text('Joining date is required.'), findsOneWidget);
+
+    // Restore valid required fields to test weak & duplicate emails
+    await tester.enterText(find.byKey(const Key('form_name_field')), 'midhun');
+    await tester.enterText(find.byKey(const Key('form_designation_field')), 'testing');
+    await tester.enterText(find.byKey(const Key('form_department_field')), 'testing');
+    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '2026-12-25');
+
+    for (final badEmail in [
+      'a@b.c',
+      'test@localhost',
+      'test..1@gmail.com',
+      '.test@gmail.com',
+      'test@gmail-.com',
+      'test@gmail.123',
+    ]) {
+      await tester.enterText(find.byKey(const Key('form_email_field')), badEmail);
+      await tester.tap(find.byKey(const Key('form_save_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a valid email address.'), findsOneWidget, reason: 'Failed for $badEmail');
+    }
+
+    // Duplicate email (case-insensitive) blocked before calling API
+    await tester.enterText(
+      find.byKey(const Key('form_email_field')),
+      'TOMASZ@tenureledger.example',
+    );
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('This email address is already registered.'), findsOneWidget);
+    expect(createCalls, 0);
+
+    // Valid unique email saves with capitalized text
+    await tester.enterText(
+      find.byKey(const Key('form_email_field')),
+      'midhunferno19@gmail.com',
+    );
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+    expect(createCalls, 1);
+    expect(find.text('Midhun'), findsOneWidget);
+  });
 }

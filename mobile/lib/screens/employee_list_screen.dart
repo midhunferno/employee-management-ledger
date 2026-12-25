@@ -47,6 +47,9 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => EmployeeFormDialog(
+        existingEmails: widget.controller.employees
+            .map((e) => e.email.toLowerCase())
+            .toSet(),
         onSubmit: widget.controller.createEmployee,
       ),
     );
@@ -62,6 +65,10 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
       barrierDismissible: false,
       builder: (_) => EmployeeFormDialog(
         existing: employee,
+        existingEmails: widget.controller.employees
+            .where((e) => e.id != employee.id)
+            .map((e) => e.email.toLowerCase())
+            .toSet(),
         onSubmit: (payload) => widget.controller.updateEmployee(employee.id, payload),
       ),
     );

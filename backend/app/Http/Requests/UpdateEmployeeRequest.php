@@ -45,8 +45,9 @@ class UpdateEmployeeRequest extends FormRequest
             'name' => [...$presence, 'string', 'max:120'],
             'email' => [
                 ...$presence,
-                'email',
+                'email:rfc',
                 'max:255',
+                'regex:/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$/i',
                 Rule::unique('employees', 'email')->ignore($employee),
             ],
             'designation' => [...$presence, 'string', 'max:120'],

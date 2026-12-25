@@ -39,7 +39,13 @@ class StoreEmployeeRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', 'max:255', 'unique:employees,email'],
+            'email' => [
+                'required',
+                'email:rfc',
+                'max:255',
+                'regex:/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$/i',
+                'unique:employees,email',
+            ],
             'designation' => ['required', 'string', 'max:120'],
             'department' => ['required', 'string', 'max:120'],
             'joining_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.Carbon::today()->toDateString()],

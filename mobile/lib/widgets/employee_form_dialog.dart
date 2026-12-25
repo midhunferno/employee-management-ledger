@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/employee.dart';
 import '../models/employee_payload.dart';
@@ -13,10 +14,12 @@ class EmployeeFormDialog extends StatefulWidget {
   const EmployeeFormDialog({
     super.key,
     this.existing,
+    this.existingEmails = const {},
     required this.onSubmit,
   });
 
   final Employee? existing;
+  final Set<String> existingEmails;
   final Future<Employee> Function(EmployeePayload payload) onSubmit;
 
   @override
@@ -39,8 +42,14 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
 
   bool get _isEditMode => widget.existing != null;
 
-  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static final RegExp _emailPattern = RegExp(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$",
+  );
+  static final RegExp _tldPattern = RegExp(r'^[A-Za-z]{2,}$');
   static final RegExp _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static final List<TextInputFormatter> _wordCapitalizeFormatters = [
+    _CapitalizeWordsFormatter(),
+  ];
 
   @override
   void initState() {
@@ -124,6 +133,61 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
     if (trimmed.length > maxLength) {
       return '$label must be $maxLength characters or fewer.';
     }
+    return null;
+  }
+
+  String? _validateEmail(String? value) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) {
+      return 'Email is required.';
+    }
+    if (trimmed.length > 255) {
+      return 'Email must be 255 characters or fewer.';
+    }
+    if (!_emailPattern.hasMatch(trimmed)) {
+      return 'Enter a valid email address.';
+    }
+
+    final parts = trimmed.split('@');
+    if (parts.length != 2) {
+      return 'Enter a valid email address.';
+    }
+
+    final local = parts[0];
+    final domain = parts[1];
+    if (local.isEmpty ||
+        local.length > 64 ||
+        local.startsWith('.') ||
+        local.endsWith('.') ||
+        local.contains('..')) {
+      return 'Enter a valid email address.';
+    }
+
+    if (domain.length > 253) {
+      return 'Enter a valid email address.';
+    }
+    final labels = domain.split('.');
+    for (final label in labels) {
+      if (label.isEmpty ||
+          label.length > 63 ||
+          label.startsWith('-') ||
+          label.endsWith('-')) {
+        return 'Enter a valid email address.';
+      }
+    }
+    if (!_tldPattern.hasMatch(labels.last)) {
+      return 'Enter a valid email address.';
+    }
+
+    final normalized = trimmed.toLowerCase();
+    final ownEmail = widget.existing?.email.trim().toLowerCase();
+    final blockedEmails = widget.existingEmails
+        .map((email) => email.trim().toLowerCase())
+        .toSet();
+    if (normalized != ownEmail && blockedEmails.contains(normalized)) {
+      return 'This email address is already registered.';
+    }
+
     return null;
   }
 
@@ -248,8 +312,9 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   controller: _nameController,
                   enabled: !_isSaving,
                   textCapitalization: TextCapitalization.words,
+                  inputFormatters: _wordCapitalizeFormatters,
                   decoration: InputDecoration(
-                    labelText: 'Full name',
+                    labelText: 'Full name *',
                     errorText: _serverErrors['name'],
                   ),
                   onChanged: (_) => _clearServerError('name'),
@@ -262,20 +327,11 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   enabled: !_isSaving,
                   keyboardType: TextInputType.emailAddress,
                   decoration: InputDecoration(
-                    labelText: 'Email',
+                    labelText: 'Email *',
                     errorText: _serverErrors['email'],
                   ),
                   onChanged: (_) => _clearServerError('email'),
-                  validator: (value) {
-                    final requiredMsg = _validateRequired(value, 'Email', maxLength: 255);
-                    if (requiredMsg != null) {
-                      return requiredMsg;
-                    }
-                    if (!_emailPattern.hasMatch(value!.trim())) {
-                      return 'Enter a valid email address.';
-                    }
-                    return null;
-                  },
+                  validator: _validateEmail,
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -283,8 +339,9 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   controller: _designationController,
                   enabled: !_isSaving,
                   textCapitalization: TextCapitalization.words,
+                  inputFormatters: _wordCapitalizeFormatters,
                   decoration: InputDecoration(
-                    labelText: 'Designation',
+                    labelText: 'Designation *',
                     errorText: _serverErrors['designation'],
                   ),
                   onChanged: (_) => _clearServerError('designation'),
@@ -296,8 +353,9 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   controller: _departmentController,
                   enabled: !_isSaving,
                   textCapitalization: TextCapitalization.words,
+                  inputFormatters: _wordCapitalizeFormatters,
                   decoration: InputDecoration(
-                    labelText: 'Department',
+                    labelText: 'Department *',
                     errorText: _serverErrors['department'],
                   ),
                   onChanged: (_) => _clearServerError('department'),
@@ -310,7 +368,7 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   enabled: !_isSaving,
                   keyboardType: TextInputType.datetime,
                   decoration: InputDecoration(
-                    labelText: 'Joining date (YYYY-MM-DD)',
+                    labelText: 'Joining date (YYYY-MM-DD) *',
                     errorText: _serverErrors['joining_date'],
                     suffixIcon: IconButton(
                       tooltip: 'Pick date',
@@ -325,6 +383,9 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                   onChanged: (_) => _clearServerError('joining_date'),
                   validator: (value) {
                     final trimmed = (value ?? '').trim();
+                    if (trimmed.isEmpty) {
+                      return 'Joining date is required.';
+                    }
                     if (!_datePattern.hasMatch(trimmed)) {
                       return 'Use YYYY-MM-DD format.';
                     }
@@ -419,5 +480,29 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
         ),
       ),
     );
+  }
+}
+
+/// Capitalizes the first letter of each word as the user types (works on desktop
+/// and web physical keyboards as well as mobile keyboards) while preserving
+/// already-uppercase letters inside acronyms like "VP" or "QA".
+class _CapitalizeWordsFormatter extends TextInputFormatter {
+  static final RegExp _wordStart = RegExp(r'(^|[\s\-])[a-z]');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final formatted = newValue.text.replaceAllMapped(
+      _wordStart,
+      (match) => match.group(0)!.toUpperCase(),
+    );
+
+    if (formatted == newValue.text) {
+      return newValue;
+    }
+
+    return newValue.copyWith(text: formatted);
   }
 }

@@ -399,4 +399,47 @@ class EmployeeApiTest extends TestCase
         $this->assertSame(1, $items['Lina Morales']['tenure_months']);
         $this->assertSame(false, $items['Lina Morales']['is_highlighted']);
     }
+
+    #[DataProvider('weakEmailProvider')]
+    public function test_store_and_update_reject_weak_or_malformed_emails(string $invalidEmail): void
+    {
+        $employee = Employee::factory()->create(['email' => 'valid@tenureledger.example']);
+
+        $this->postJson('/api/employees', [
+            'name' => 'Midhun',
+            'email' => $invalidEmail,
+            'designation' => 'Testing',
+            'department' => 'Testing',
+            'joining_date' => '2026-12-25',
+            'is_active' => true,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->putJson("/api/employees/{$employee->id}", [
+            'name' => 'Midhun',
+            'email' => $invalidEmail,
+            'designation' => 'Testing',
+            'department' => 'Testing',
+            'joining_date' => '2026-12-25',
+            'is_active' => true,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function weakEmailProvider(): array
+    {
+        return [
+            'single-char TLD' => ['a@b.c'],
+            'no TLD' => ['user@localhost'],
+            'consecutive dots in local part' => ['test..1@gmail.com'],
+            'leading dot in local part' => ['.test@gmail.com'],
+            'trailing dot in local part' => ['test.@gmail.com'],
+            'trailing hyphen in domain label' => ['test@gmail-.com'],
+            'empty domain label' => ['test@gmail..com'],
+            'numeric TLD' => ['test@gmail.123'],
+        ];
+    }
 }
