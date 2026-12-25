@@ -6,7 +6,7 @@ Quick copy-paste commands for reviewers to set up, run, and test the **Laravel 1
 
 ## Requirements
 
-- **PHP 8.3+** with extensions: `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `curl`, `fileinfo`, `intl`, `zip`
+- **PHP 8.4.1+** with extensions: `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `curl`, `fileinfo`, `intl`, `zip`
 - **Composer 2.x**
 - **Flutter 3.41+** (Dart 3.11+)
 - **Google Chrome** (for Web) and/or **Android Emulator** (for Android)
@@ -88,6 +88,16 @@ flutter pub get
 flutter run -d android --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
+### Physical Android Phone (USB)
+
+Keep Laravel running on `127.0.0.1:8000`, forward port `8000` over USB, and run Flutter against loopback:
+
+```bash
+adb reverse tcp:8000 tcp:8000
+cd mobile
+flutter run -d <device-id> --dart-define=API_BASE_URL=http://127.0.0.1:8000
+```
+
 ---
 
 ## 3. Run Tests & Static Checks
@@ -100,6 +110,8 @@ php artisan test
 vendor/bin/pint --test
 ```
 
+Latest verified result: **36/36 passed (299 assertions)**, Pint **passed**.
+
 ### Frontend (Flutter Analyzer + Unit & Widget Tests)
 
 ```bash
@@ -107,6 +119,8 @@ cd mobile
 flutter analyze
 flutter test
 ```
+
+Latest verified result: **`No issues found!`**, **22/22 passed**.
 
 ---
 
@@ -123,5 +137,6 @@ flutter build web
 
 - **`php` not recognized after installing PHP:** Open a **new terminal** so Windows reloads `PATH`.
 - **Token persistence / `shared_preferences` on Chrome:** Stop and restart `flutter run -d chrome` after `flutter pub get` (hot reload does not register newly added plugins).
-- **Android cannot connect to API:** Confirm Laravel was started with `--host=0.0.0.0 --port=8000` and Flutter uses `--dart-define=API_BASE_URL=http://10.0.2.2:8000`.
+- **Android emulator cannot connect to API:** Confirm Laravel was started with `--host=0.0.0.0 --port=8000` and Flutter uses `--dart-define=API_BASE_URL=http://10.0.2.2:8000`.
+- **Physical Android phone over USB cannot connect:** Run `adb reverse tcp:8000 tcp:8000` after reconnecting the phone, then run Flutter with `--dart-define=API_BASE_URL=http://127.0.0.1:8000`.
 - **Reset API routes or config cache if needed:** `php artisan optimize:clear` inside `backend/`.

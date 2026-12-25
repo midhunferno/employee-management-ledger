@@ -8,11 +8,20 @@ This guide gives you a clear mental model of the entire repository so you can co
 
 ```text
 SQLite (backend/database/database.sqlite)
-   │  employees table: id, name, email (unique), designation, department,
-   │                   joining_date (YYYY-MM-DD), is_active (0/1), timestamps
+   │  organisations: id, name, code (unique), timestamps
+   │  users:         id, organisation_id (FK), name, email, password, timestamps
+   │  employees:     id, organisation_id (FK), name, email (unique per org),
+   │                 designation, department, joining_date (YYYY-MM-DD),
+   │                 is_active (0/1), timestamps
+   │  personal_access_tokens (Laravel Sanctum hashed Bearer tokens)
    ▼
-Eloquent Model (backend/app/Models/Employee.php)
-   │  - casts joining_date -> date, is_active -> bool
+Auth & Tenant Middleware (backend/routes/api.php)
+   │  - POST /api/login (throttle:login -> 5/min by orgCode|email|ip)
+   │  - auth:sanctum protects POST /api/logout and /api/employees*
+   │  - CORS allows http://localhost:<port> & http://127.0.0.1:<port>
+   ▼
+Eloquent Models (Organisation, User, Employee)
+   │  - Employee casts joining_date -> date, is_active -> bool
    │  - tenureParts($today): PHP DateTime calendar diff (years, months)
    │  - isHighlighted($today): is_active && joining_date < ($today - 5 years)
    ▼
@@ -20,119 +29,151 @@ API Resource (backend/app/Http/Resources/EmployeeResource.php)
    │  - captures Carbon::today() ONCE per employee row
    │  - emits DB fields + tenure_years + tenure_months + is_highlighted
    ▼
-Controller (backend/app/Http/Controllers/Api/EmployeeController.php)
-   │  - index / show / store / update / destroy
-   │  - Form Requests validate & normalize input before controller runs
-   │  - CORS middleware allows http://localhost:<port> & http://127.0.0.1:<port>
+Controllers (AuthController, EmployeeController)
+   │  - EmployeeController scopes every query to $request->user()->organisation
+   │  - index() sorts joining_date ASC, name ASC + adds meta.five_year_cutoff
+   │  - cross-org show/update/destroy aborts with 404 (not 403)
    ▼
-JSON over HTTP (/api/employees)
+JSON over HTTP (/api/login, /api/logout, /api/employees)
    ▼
 Flutter API Service (mobile/lib/services/employee_api_service.dart)
-   │  - http package (no dart:io, works on Chrome & Android)
-   │  - configurable --dart-define=API_BASE_URL (default 127.0.0.1:8000)
-   │  - parses JSON into Employee; maps 422/404/500/timeout/offline errors
+   │  - http package (no dart:io, shared across Chrome & Android)
+   │  - configurable --dart-define=API_BASE_URL
+   │  - attaches Authorization: Bearer <token>, captures meta.five_year_cutoff
+   │  - maps 401 -> onUnauthorized callback, 422/field errors -> ValidationException
    ▼
-Flutter ChangeNotifier (mobile/lib/controllers/employee_controller.dart)
-   │  - holds loaded list, search query, active filter, loading/error states
-   │  - computes header KPI counts strictly from backend booleans
-   │  - updates state using server-returned Employee on POST/PUT
+Flutter ChangeNotifiers (AuthController, EmployeeController)
+   │  - AuthController restores/saves AuthSession via AuthStorage (shared_preferences)
+   │  - EmployeeController holds loaded list, oldest-first sort, search, tabs,
+   │    selected role, joining date range, loading/error states & server counts
    ▼
-Flutter UI (EmployeeListScreen -> LedgerHeader, FilterToolbar, EmployeeCard, TenureTimeline)
-   │  - ListenableBuilder rebuilds cleanly on state changes
-   │  - renders green (#E4F4E8 / #1B7F4B) + badge ONLY when isHighlighted == true
+Flutter UI (LoginScreen / EmployeeListScreen)
+   │  - LedgerHeader, FilterToolbar (+ role/date sheet), FiveYearDivider,
+   │    EmployeeCard (initials avatar + Active/Inactive badge),
+   │    EmployeeDetailsSheet, EmployeeFormDialog
+   │  - fills row solid green (#0F7A43) ONLY when isHighlighted == true
 ```
 
-### Mutation flow (Add / Edit / Delete)
-- **Add:** `EmployeeFormDialog` validates client-side → `EmployeeController.createEmployee()` → `POST /api/employees` with `EmployeePayload` (6 editable fields only) → Laravel `StoreEmployeeRequest` trims/lowercases email and checks rules → `Employee::create($request->validated())` → returns `201 Created` with freshly calculated `tenure_years`, `tenure_months`, `is_highlighted` → Flutter inserts the server response and re-sorts.
-- **Edit:** Same `EmployeeFormDialog` pre-filled with `existing` → `PUT /api/employees/{id}` → `UpdateEmployeeRequest` ignores the employee's own email for uniqueness → returns `200 OK` with recomputed highlight/tenure → Flutter replaces the record in state.
-- **Delete:** Confirmation dialog → `DELETE /api/employees/{id}` → Laravel returns `204 No Content` → Flutter removes the item from state and updates header totals.
+### Auth & Mutation Flows
+- **Login:** `LoginScreen` validates inputs → `AuthController.login()` → `POST /api/login` → `AuthController` in Laravel checks `organisation_code`, `email` (within that org), and password hash → returns `200` with `{ token, user, organisation }` or `401` with field-specific `errors.{field}`. Flutter saves the session via `SharedPreferencesAuthStorage` (catching storage failures so the session stays active in memory), sets the Bearer token, and triggers `EmployeeController.loadEmployees()`.
+- **Logout / `401`:** Logout calls `POST /api/logout`, deletes the current Sanctum token, clears storage and in-memory employee data, and shows `LoginScreen`. Any `401` from `/api/employees*` triggers `onUnauthorized` and returns to `LoginScreen` with `"Your session expired. Please sign in again."`.
+- **Add:** `EmployeeFormDialog` (auto-capitalizes words, validates required fields, strong email, and duplicate check) → `POST /api/employees` with `EmployeePayload` (6 editable fields only) → `StoreEmployeeRequest` trims/lowercases and checks scoped uniqueness → creates via `$request->user()->organisation->employees()->create(...)` → returns `201 Created` with freshly calculated tenure & highlight → Flutter inserts the server response and re-sorts oldest-first.
+- **Edit:** Same `EmployeeFormDialog` pre-filled with `existing` → `PUT /api/employees/{id}` → `UpdateEmployeeRequest` ignores the employee's own `id` for uniqueness → returns `200 OK` with recomputed highlight/tenure → Flutter replaces the record in state and re-sorts.
+- **Delete:** `EmployeeDetailsSheet` → confirmation dialog → `DELETE /api/employees/{id}` → Laravel returns `204 No Content` → Flutter removes the record and refreshes counts.
 
 ---
 
 ## 2. File-by-File Map
 
-### Backend (`/backend` — Laravel 13, PHP 8.4, SQLite)
+### Backend (`/backend` — Laravel 13, Sanctum, PHP `8.4.1+`, SQLite)
 | File | Responsibility |
 | --- | --- |
-| `bootstrap/app.php` | Registers `routes/api.php` and ensures `api/*` errors always render JSON. |
-| `routes/api.php` | Registers 5 REST endpoints via `Route::apiResource('employees', EmployeeController::class)`. |
-| `config/cors.php` | Permits `GET, POST, PUT, PATCH, DELETE, OPTIONS` from dynamic local Flutter Web origins (`localhost` / `127.0.0.1` on any port). |
-| `database/migrations/2026_12_25_000000_create_employees_table.php` | Defines `employees` schema with unique `email`. |
-| `app/Models/Employee.php` | `$fillable` guard, type casts, and single-source-of-truth `tenureParts()` & `isHighlighted()`. |
-| `app/Http/Resources/EmployeeResource.php` | Shapes JSON output, calling `Carbon::today()` once per row so tenure and highlight match. |
-| `app/Http/Requests/StoreEmployeeRequest.php` | Normalizes & validates create payloads (`name`, `email`, `designation`, `department`, `joining_date`, `is_active`). |
-| `app/Http/Requests/UpdateEmployeeRequest.php` | Handles `PUT` (all fields required) and `PATCH` (partial updates); ignores own `id` on unique email rule. |
-| `app/Http/Controllers/Api/EmployeeController.php` | Thin CRUD controller (`index`, `show`, `store`, `update`, `destroy`) using route model binding. |
-| `database/factories/EmployeeFactory.php` | Generates test employees, with an `inactive()` state helper. |
-| `database/seeders/EmployeeSeeder.php` | Idempotent `updateOrCreate` seeder with 15 relative-date employees including all 6 edge cases. |
-| `database/seeders/DatabaseSeeder.php` | Invokes `EmployeeSeeder`. |
-| `tests/Feature/EmployeeApiTest.php` | 19 feature tests (21 total with defaults) freezing time via `Carbon::setTestNow`. |
+| `composer.json` / `composer.lock` | Requires `"php": "^8.4.1"`, `laravel/framework`, and `laravel/sanctum`. |
+| `bootstrap/app.php` | Registers `routes/api.php` and ensures `api/*` exceptions always render JSON. |
+| `app/Providers/AppServiceProvider.php` | Defines the `login` rate limiter (`5` attempts/min keyed by `orgCode\|email\|ip`). |
+| `routes/api.php` | Registers public throttled `POST /api/login` and `auth:sanctum` group for `POST /api/logout` + `Route::apiResource('employees', EmployeeController::class)`. |
+| `config/cors.php` | Permits `GET, POST, PUT, PATCH, DELETE, OPTIONS` from local Flutter Web origins (`localhost` / `127.0.0.1` on any port). |
+| `database/migrations/2026_12_25_000000_create_employees_table.php` | Creates the `employees` table. |
+| `database/migrations/2026_12_25_010000_create_organisations_table.php` | Creates `organisations` (`name`, unique `code`). |
+| `database/migrations/2026_12_25_010001_add_organisation_id_to_users_and_employees_tables.php` | Adds `organisation_id` FKs, backfills existing rows to `demo-org`, replaces global unique `email` with `unique(['organisation_id', 'email'])`. |
+| `database/migrations/2026_12_25_073003_create_personal_access_tokens_table.php` | Creates Sanctum's hashed token table. |
+| `app/Models/Organisation.php` | `hasMany(User::class)` and `hasMany(Employee::class)`. |
+| `app/Models/User.php` | Uses Sanctum's `HasApiTokens` trait and `belongsTo(Organisation::class)`. |
+| `app/Models/Employee.php` | 6-column `$fillable` guard (excludes `organisation_id` & computed fields), casts, `belongsTo(Organisation::class)`, `tenureParts()`, and `isHighlighted()`. |
+| `app/Http/Resources/EmployeeResource.php` | Captures `Carbon::today()` once per row and shapes JSON output with computed fields. |
+| `app/Http/Requests/LoginRequest.php` | Trims/lowercases `organisation_code` & `email`, validates login input. |
+| `app/Http/Requests/StoreEmployeeRequest.php` | Normalizes input, enforces RFC + domain/TLD email regex, org-scoped unique email, and `Carbon::today()` future-date check. |
+| `app/Http/Requests/UpdateEmployeeRequest.php` | Supports `PUT` (all required) and `PATCH` (`sometimes`); ignores current employee on org-scoped unique email rule. |
+| `app/Http/Controllers/Api/AuthController.php` | Handles login (field-specific `401` responses + Sanctum token issue) and logout (token delete). |
+| `app/Http/Controllers/Api/EmployeeController.php` | Org-scoped CRUD controller, oldest-first ordering, `meta.five_year_cutoff`, and `404` tenant check. |
+| `database/factories/OrganisationFactory.php`, `EmployeeFactory.php` | Factories for concise feature test setup. |
+| `database/seeders/OrganisationSeeder.php` | Idempotently seeds `demo-org` (`Demo Organisation`) and `admin@demo.example` / `password`. |
+| `database/seeders/EmployeeSeeder.php` | Idempotently seeds **45** relative-date employees into `demo-org` (`33` active, `14` veterans, `12` inactive, including the 6 core boundary cases). |
+| `database/seeders/DatabaseSeeder.php` | Runs `OrganisationSeeder` then `EmployeeSeeder`. |
+| `tests/Feature/AuthApiTest.php` | Tests login, field-specific `401`s, rate limiting, no-token `401`s, logout revocation, cross-org isolation, and `DatabaseSeeder`. |
+| `tests/Feature/EmployeeApiTest.php` | Frozen-clock tests for structure, ordering, `meta.five_year_cutoff`, leap-day/boundary rules, CRUD, weak emails, CORS, and `EmployeeSeeder` (**36/36** backend tests total with defaults, `299` assertions). |
 
 ### Frontend (`/mobile` — Flutter 3.41, Dart 3.11)
 | File | Responsibility |
 | --- | --- |
-| `lib/main.dart` | Entry point; owns lifecycle of `EmployeeApiService` and `EmployeeController`, triggers initial fetch. |
-| `lib/theme/ledger_theme.dart` | "Tenure Ledger" color tokens, bundled font families, Material 3 `ThemeData`. |
-| `lib/models/employee.dart` | Immutable API model (`fromJson`) + pure display helpers (`initials`, `tenureLabel`, `formattedJoiningDate`, `timelineProgress`). |
-| `lib/models/employee_payload.dart` | Outgoing 6-field request body (`toJson`) — never sends computed fields. |
-| `lib/services/employee_api_service.dart` | `http` client with `--dart-define=API_BASE_URL`, `10s` timeout, and typed `ApiException` / `ValidationException`. |
-| `lib/controllers/employee_controller.dart` | `ChangeNotifier` managing CRUD, search, filter chips, KPI counts, deterministic sort, and safe disposal. |
-| `lib/screens/employee_list_screen.dart` | Responsive 1/2/3-column layout, equal-height rows, pull-to-refresh, state switching, dialogs, snackbars. |
-| `lib/widgets/ledger_header.dart` | Title, `+ Add Employee` button, and 3 KPI tiles (`Total`, `Active`, `5+ Year Veterans`). |
-| `lib/widgets/filter_toolbar.dart` | Name search input with clear button + wrapping neutral filter chips. |
-| `lib/widgets/employee_card.dart` | Card styling (green only for veterans, muted for inactive), badge, timeline, Edit/Delete actions, staggered entrance. |
-| `lib/widgets/tenure_timeline.dart` | Animated `0–10y` bar with vertical `5y` marker; respects reduced motion. |
-| `lib/widgets/employee_form_dialog.dart` | Reusable Add/Edit modal with client validation, date picker, neutral switch, and inline server `422` errors. |
+| `pubspec.yaml` | Declares `http`, `shared_preferences`, and bundled offline **Bricolage Grotesque** & **IBM Plex Mono** fonts. |
+| `lib/main.dart` | Wires `EmployeeApiService`, `SharedPreferencesAuthStorage`, `EmployeeController`, and `AuthController`; switches `LoginScreen` / `EmployeeListScreen`. |
+| `lib/theme/ledger_theme.dart` | Design tokens (`#FFFFFF`, `#111111`, `#0F7A43`, `#B42318`, etc.), font families, Material 3 `ThemeData`. |
+| `lib/models/auth_session.dart` | Parses `token`, `organisation`, and `user` from `/api/login`. |
+| `lib/models/employee.dart` | Immutable API model (`fromJson`) + display helpers (`tenureLabel`, `statusLabel`, `initials`, `formatIsoDateLabel`, `ledgerSubtitle`). |
+| `lib/models/employee_payload.dart` | Outgoing 6-field request body (`toJson`) — never sends `organisation_id` or computed fields. |
+| `lib/services/auth_storage.dart` | `AuthStorage` abstraction + `SharedPreferencesAuthStorage` (Chrome `localStorage` / Android `SharedPreferences`). |
+| `lib/services/employee_api_service.dart` | `http` client with `--dart-define=API_BASE_URL`, `10s` timeout, Bearer header, `meta.five_year_cutoff` capture, `onUnauthorized` hook, and `ApiException` / `ValidationException`. |
+| `lib/controllers/auth_controller.dart` | `ChangeNotifier` managing session restore, login, logout, `fieldErrors`, `clearFieldError()`, and `try/catch` around storage save/clear. |
+| `lib/controllers/employee_controller.dart` | `ChangeNotifier` managing CRUD, oldest-first sort, search, status tabs, role & joining date range filters, full-dataset counts, and `reset()`. |
+| `lib/screens/login_screen.dart` | Green/black/white Swiss sign-in screen; inline-only field errors, top banner for non-field errors, no sign-up/forgot links. |
+| `lib/screens/employee_list_screen.dart` | Single-column broadsheet (`maxWidth: 960` on desktop), splits rows above/below `FiveYearDivider`, pull-to-refresh, dialogs, details sheet. |
+| `lib/widgets/ledger_header.dart` | `TENURE LEDGER` eyebrow, `LOG OUT`, square `+` button, and `<veterans> of <total> have crossed the five-year line.` headline. |
+| `lib/widgets/filter_toolbar.dart` | Underline name search, `FILTER` button opening `_AdvancedFilterSheet` (`ROLE` dropdown + `FROM`/`TO` date pickers), status tabs with counts, removable filter tags. |
+| `lib/widgets/five_year_divider.dart` | Full-width `#111111` band with vector `_UpTrianglePainter` + `MORE THAN 5 YEARS` + formatted cutoff date. |
+| `lib/widgets/employee_card.dart` | Flat full-bleed row, `44×44` initials avatar, name + subtitle, tenure + highlighted `Active`/`Inactive` badge; solid `#0F7A43` ONLY when `isHighlighted == true`. |
+| `lib/widgets/employee_details_sheet.dart` | Modal bottom sheet showing avatar, `5+ Year Veteran`/status badge, tenure box, `Email`/`Joined`/`Status` rows, `EDIT`/`DELETE` actions. |
+| `lib/widgets/employee_form_dialog.dart` | Reusable Add/Edit dialog with `_CapitalizeWordsFormatter`, required `*` markers, strong email + duplicate check, date picker, neutral switch, inline `422`. |
 | `lib/widgets/state_views.dart` | Loading, empty, filtered-empty (`Clear filters`), and error (`Retry`) views. |
-| `test/employee_model_and_service_test.dart` | Unit tests for model trust, formatting helpers, payload keys, and `MockClient` API handling. |
-| `test/employee_ledger_widget_test.dart` | Widget tests for colors/badges, KPIs, filters, full CRUD + `422`, states, and `360px` overflow safety. |
+| `test/employee_model_and_service_test.dart` | Unit tests for model trust, formatting helpers, payload keys, Bearer header, cutoff meta, and `MockClient` error handling. |
+| `test/employee_ledger_widget_test.dart` | Widget tests for five-year line ordering, green rule, tabs/search/role/date filters, full CRUD + `422`, states, and `360px` layout. |
+| `test/login_widget_test.dart` | Widget tests for login layout, inline-only `401` errors, loading state, session restore, logout, and `401` redirect (**22/22** Flutter tests total). |
 
 ---
 
 ## 3. Key Engineering Decisions
 
-1. **SQLite instead of MySQL/Postgres:** Zero setup for reviewers — just `php artisan migrate --seed` and run.
-2. **Business rules strictly in the backend:** Single source of truth prevents web/mobile drift and stops clients from spoofing `is_highlighted` or `tenure_years`.
-3. **Calendar `diff()` instead of `days / 365`:** Between `2021-12-25` and `2026-12-25` there are **1,826 days** (2024 is a leap year). `1826 / 365 = 5.0027`, which falsely flags an exact 5-year employee as "> 5 years". Carbon/PHP `DateTime::diff` and `$joiningDate->lt($today->copy()->subYears(5))` get it exact.
-4. **Capturing `Carbon::today()` once in `EmployeeResource`:** Prevents a tiny midnight race where `tenureParts()` runs on day N and `isHighlighted()` runs on day N+1.
-5. **Using `'before_or_equal:'.Carbon::today()->toDateString()` in Form Requests:** Laravel's string rule `before_or_equal:today` can bypass `Carbon::setTestNow()` in tests, whereas `Carbon::today()->toDateString()` respects frozen clocks cleanly.
-6. **Trimming & lowercasing emails in `prepareForValidation()`:** SQLite's `UNIQUE` index is case-sensitive by default, so normalizing avoids `Alice@x.com` vs `alice@x.com` duplicates.
-7. **`ChangeNotifier` + `ListenableBuilder` (no Riverpod/Bloc/Provider):** Flutter's built-in reactive primitives are clean, minimal, and easy to explain for a single-screen CRUD app.
-8. **Bundled static TTF fonts instead of `google_fonts`:** Works offline on Chrome, Android, and inside `flutter test` with no extra runtime package or font flicker.
-9. **No `dart:io` in shared Flutter code:** Using `http.ClientException` and `TimeoutException` keeps Chrome Web and Android builds unified.
-10. **Equal-height `IntrinsicHeight` rows instead of `GridView`:** Avoids rigid `childAspectRatio` overflow errors at `360px` or long job titles while aligning every card's timeline and `Edit`/`Delete` footer cleanly.
-11. **Green strictly reserved for veterans:** Even `+ Add Employee`, `Save`, filter chips, KPI numbers, and the `Active` toggle use deep ink `#14213D` so green immediately means "5+ Year Veteran" at a glance.
+1. **SQLite instead of MySQL/Postgres:** Zero external DB server needed — reviewers run `php artisan migrate --seed` and go.
+2. **Multi-tenant scoping with `404` on cross-org access:** Scoping queries through `$request->user()->organisation->employees()` and returning `404` (instead of `403`) prevents guessing employee IDs belonging to other organisations. Scoped `unique(['organisation_id', 'email'])` lets two organisations employ the same email independently.
+3. **Field-specific `401` login errors (explicit UX trade-off):** `AuthController` returns distinct `401` errors for `organisation_code`, `email`, and `password`, and `LoginScreen` displays only the inline field error (hiding the top banner). That made troubleshooting obvious during review; in high-security public apps worried about account/org enumeration, you would swap those for a single generic message.
+4. **Business rules strictly in the backend:** Single source of truth prevents web/mobile drift and stops clients from spoofing `organisation_id`, `is_highlighted`, or `tenure_years`.
+5. **Calendar `diff()` instead of `days / 365`:** Between `2021-12-25` and `2026-12-25` there are **1,826 days** (2024 is a leap year). `1826 / 365 = 5.0027`, which falsely flags an exact 5-year employee as "> 5 years". Carbon/PHP `DateTime::diff` and `$joiningDate->lt($today->copy()->subYears(5))` get it exact.
+6. **Backend `meta.five_year_cutoff` & capturing `Carbon::today()` once:** Sending `five_year_cutoff` from the server guarantees the black divider line matches `Employee::isHighlighted()`. Capturing `Carbon::today()` once in `EmployeeResource` avoids a midnight race between tenure and highlight.
+7. **`'before_or_equal:'.Carbon::today()->toDateString()` in Form Requests:** Laravel's string rule `before_or_equal:today` can bypass `Carbon::setTestNow()`, whereas passing the formatted Carbon date respects frozen test clocks cleanly.
+8. **`ChangeNotifier` + `ListenableBuilder` + `shared_preferences`:** Zero heavy state-management boilerplate; wrapping `_storage.save(session)` in `try/catch` ensures login still succeeds in memory if browser storage or a plugin throws.
+9. **Bundled static TTF fonts (`Bricolage Grotesque` & `IBM Plex Mono`) + vector divider triangle:** Offline reliability on Chrome, Android, and `flutter test`, plus a `CustomPainter` triangle and `Icons.arrow_forward` to avoid missing-glyph boxes in `IBM Plex Mono` on Web.
+10. **Strict green rule (`#0F7A43` only for highlighted veterans):** Pure white `#FFFFFF` canvas and ink black `#111111` chrome make solid `#0F7A43` rows pop immediately — even `Active` badges on non-veteran white rows use black `#111111`, never green.
+11. **45 relative-date seed rows & client-side role/date filters:** Gives realistic volume across 12 departments while keeping API responses fast and avoiding unnecessary backend query-builder complexity.
+12. **Auto-capitalizing formatter & strong email validation:** `_CapitalizeWordsFormatter` works on both desktop/web hardware keyboards and mobile keyboards while leaving acronyms like `VP`/`QA` uppercase.
 
 ---
 
 ## 4. 10 Likely Interview Questions & Answers
 
 ### 1. Why did you calculate `is_highlighted` and tenure in Laravel instead of Flutter?
-So the rule has a single source of truth. Multiple clients (web, Android, future integrations) all see the same answer, device clock skew cannot break highlighting, and clients cannot spoof computed fields because `$fillable` only allows the 6 real database columns and `FormRequest::validated()` strips everything else.
+So the rule has a single source of truth. Both Chrome and Android show the exact same answer, device clock skew cannot affect highlighting, and clients cannot spoof computed fields because `$fillable` only permits the 6 real employee columns and `FormRequest::validated()` strips everything else.
 
 ### 2. How do you handle the "more than 5 years" boundary?
-I compare start-of-day dates with strict less-than: `$joiningDate->lt($today->copy()->subYears(5))` (and require `$this->is_active`). An employee hired **exactly 5 years ago today** has `joining_date == today - 5y`, so it evaluates to `false`. One day earlier (`5y + 1d`) evaluates to `true`. Both display `5y 0m`, so we never decide highlighting from `tenure_years >= 5`.
+I compare start-of-day dates with strict less-than: `$joiningDate->lt($today->copy()->subYears(5))` (plus `$this->is_active`). An employee hired **exactly 5 years ago today** has `joining_date == today - 5y`, so it returns `false` and sits below the five-year divider labelled `· exactly 5 years`. One day earlier (`5y + 1d`) returns `true`. Both show `5y 0m`, so highlighting never checks `tenure_years >= 5`.
 
 ### 3. Why would dividing days by 365 fail?
-Leap years have 366 days. From `2021-12-25` to `2026-12-25` is `1,826` days because of 2024. Dividing by `365` gives `5.0027`, which wrongly treats an exact 5-year anniversary as more than 5 years. PHP/Carbon's calendar `diff()` and `subYears(5)` respect real calendar dates and month lengths.
+Leap years have 366 days. From `2021-12-25` to `2026-12-25` is `1,826` days because of 2024. Dividing by `365` gives `5.0027`, falsely highlighting an exact 5-year anniversary. Carbon's calendar `diff()` and `subYears(5)` respect real calendar dates and month lengths.
 
-### 4. How did you handle leap-day hires (`Feb 29`)?
-It's explicitly tested in `EmployeeApiTest`. Someone hired `2020-02-29` evaluated on `2025-02-28` has `today->subYears(5) = 2020-02-28`, so `2020-02-29 < 2020-02-28` is `false` (`4y 11m`). On `2025-03-01`, `subYears(5) = 2020-03-01`, so it flips to `true` (`5y 0m`). And on leap day `2028-02-29`, `subYears(5) = 2023-03-01`, so a `2023-02-28` hire is properly highlighted.
+### 4. How did you test leap-day hires (`Feb 29`)?
+`EmployeeApiTest` freezes time on multiple dates. Someone hired `2020-02-29` evaluated on `2025-02-28` gets `subYears(5) = 2020-02-28`, so `2020-02-29 < 2020-02-28` is `false` (`4y 11m`). On `2025-03-01`, `subYears(5) = 2020-03-01`, so it flips to `true` (`5y 0m`). On leap day `2028-02-29`, `subYears(5) = 2023-03-01`, so a `2023-02-28` hire is properly highlighted.
 
-### 5. Why use `Carbon::setTestNow()` in feature tests?
-Without freezing the clock, tests referencing real dates would pass today and randomly fail tomorrow. Freezing `today` at `2026-12-25` in `setUp()` and clearing it in `tearDown()` makes every boundary test deterministic forever and prevents test-order leakage.
+### 5. How does multi-organisation authentication and tenant isolation work?
+`POST /api/login` verifies `organisation_code`, `email` within that org, and password hash, then issues a Laravel Sanctum Bearer token. Every employee route sits inside `auth:sanctum` and queries through `$request->user()->organisation->employees()`. Viewing, editing, or deleting another organisation's employee ID returns `404` (not `403`), spoofed `organisation_id` is ignored on `POST`, and emails are unique per organisation (`unique(['organisation_id', 'email'])`).
 
-### 6. How does your seeder stay accurate and safe to run multiple times?
-`EmployeeSeeder` computes every `joining_date` relative to `Carbon::today()` using `subYears`, `subMonthsNoOverflow`, and `subMonthNoOverflow` (preventing month-end dates like the 31st from overflowing). It uses `Employee::updateOrCreate(['email' => ...], $row)` so running `db:seed` twice never violates the unique email constraint or creates duplicates.
+### 6. Why did you return field-specific `401` errors on login — isn't a generic error safer?
+Yes — in public-facing production apps, a generic `"Invalid login details."` error prevents attackers from discovering valid organisation codes or emails (account enumeration). Here the requirement evolved during review toward clear, actionable field-level feedback, so `AuthController` returns `errors.organisation_code`, `errors.email`, or `errors.password` and Flutter renders just one inline error under that input (with rate limiting of `5` attempts/minute per `orgCode|email|ip`). I'd mention that trade-off directly and note how easy it is to switch back to one generic message for production.
 
-### 7. Why does Android emulator use `10.0.2.2` instead of `127.0.0.1`?
-Inside an Android emulator, `127.0.0.1` refers to the emulator itself, not the developer's computer. Android provides `10.0.2.2` as a special alias pointing to the host machine's loopback interface. We inject it cleanly with `--dart-define=API_BASE_URL=http://10.0.2.2:8000` and enable `usesCleartextTraffic="true"` for local HTTP.
+### 7. Why use `Carbon::setTestNow()` and relative dates in `EmployeeSeeder`?
+Hardcoded dates rot as soon as the calendar moves. Freezing `today` at `2026-12-25` in `setUp()` and clearing it in `tearDown()` keeps all **36** backend tests deterministic forever. In `EmployeeSeeder`, every joining date uses `subYears`, `subMonthsNoOverflow`, and `subMonthNoOverflow` relative to `Carbon::today()` with `updateOrCreate` so the **45** seeded employees stay accurate and idempotent on any day.
 
-### 8. How does CORS work with Flutter Web's random dev port?
-`flutter run -d chrome` picks a new `localhost:<port>` each session. Instead of a wide-open `*` origin, `config/cors.php` uses `allowed_origins_patterns` matching `#^http://(localhost|127\.0\.0\.1)(:\d+)?$#` for `api/*` across all CRUD methods (`GET, POST, PUT, PATCH, DELETE, OPTIONS`). Tests confirm local origins pass and external origins are blocked.
+### 8. How do Flutter Web, Android emulator, and a physical USB phone reach the local API?
+- **Chrome:** `http://127.0.0.1:8000` (with CORS regex `#^http://(localhost|127\.0\.0\.1)(:\d+)?$#` handling Chrome's random dev ports).
+- **Android emulator:** `http://10.0.2.2:8000` (since `127.0.0.1` inside the emulator refers to the emulator itself), with Laravel bound to `0.0.0.0:8000`.
+- **Physical Android phone via USB:** `adb reverse tcp:8000 tcp:8000` tunnels the phone's `127.0.0.1:8000` directly to the host computer's `127.0.0.1:8000`.
 
-### 9. How did you keep Flutter CRUD safe from bad input and out-of-sync state?
-`EmployeeFormDialog` validates client-side, disables controls while saving to block double submits, and renders Laravel's `422` field errors inline without clearing the form. On `POST`/`PUT`, the controller replaces local state with the server's returned record rather than computing tenure locally. On `DELETE 404`, it cleans up the stale local entry so the UI stays consistent.
+### 9. How did you keep Flutter login, storage, and CRUD resilient?
+- `AuthController` wraps `AuthStorage.save()` and `clear()` in `try/catch` so restricted storage or an unregistered plugin doesn't block sign-in.
+- Any `401` on `/api/employees*` clears local state and sends the user back to `LoginScreen`.
+- `EmployeeFormDialog` validates required fields, strong email + case-insensitive duplicates, disables controls while saving, shows inline `422` field errors without wiping input, and replaces local state with the server's returned record sorted oldest-first.
 
-### 10. What would you add next if this were going to production?
-Authentication/RBAC (e.g., Laravel Sanctum), soft deletes with audit history, server-side pagination/search/filtering for thousands of rows, department filter/dropdown options from the backend, HTTPS with tightened production CORS origins, and CI workflows running PHPUnit, Pint, `flutter analyze`, and `flutter test` on every pull request.
+### 10. Authentication and filters are already built — what would you add next for production?
+1. Role-based access control (e.g., viewer vs. HR editor vs. org admin) and self-service password reset / invite flows.
+2. Token storage hardening on mobile (`flutter_secure_storage` / Keystore), short-lived token expiration, and optionally switching login `401` responses to a single generic anti-enumeration message.
+3. Server-side pagination, search, role, and date-range query parameters so organisations with thousands of employees stay fast.
+4. Soft deletes with an audit log of who changed `is_active` or `joining_date` and when.
+5. HTTPS with tightened production CORS origins, and a GitHub Actions CI pipeline running `php artisan test`, `vendor/bin/pint --test`, `flutter analyze`, and `flutter test` on every PR.
