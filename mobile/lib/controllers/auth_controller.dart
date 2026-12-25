@@ -65,7 +65,12 @@ class AuthController extends ChangeNotifier {
         email: email,
         password: password,
       );
-      await _storage.save(session);
+      try {
+        await _storage.save(session);
+      } catch (_) {
+        // Keep the in-memory session active even if local storage is unavailable
+        // (e.g., restricted browser storage or plugin not yet registered after hot reload).
+      }
       _session = session;
       _apiService.setAuthToken(session.token);
       _errorMessage = null;

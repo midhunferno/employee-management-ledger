@@ -248,4 +248,38 @@ void main() {
     expect(find.text('Sign in to your\norganisation.'), findsOneWidget);
     expect(find.text('Your session expired. Please sign in again.'), findsOneWidget);
   });
+
+  testWidgets('login still succeeds in memory if local storage throws during save', (tester) async {
+    tester.view.physicalSize = const Size(480, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeAuthApiService();
+    final failingStorage = _ThrowingSaveAuthStorage();
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service, authStorage: failingStorage));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('login_org_code_field')), 'demo-org');
+    await tester.enterText(find.byKey(const Key('login_email_field')), 'admin@demo.example');
+    await tester.enterText(find.byKey(const Key('login_password_field')), 'password');
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pumpAndSettle();
+
+    expect(service.authToken, 'demo-token-123');
+    expect(find.text('Priya Nair'), findsOneWidget);
+  });
+}
+
+class _ThrowingSaveAuthStorage implements AuthStorage {
+  @override
+  Future<AuthSession?> read() async => null;
+
+  @override
+  Future<void> save(AuthSession session) async {
+    throw Exception('storage unavailable');
+  }
+
+  @override
+  Future<void> clear() async {}
 }
