@@ -174,8 +174,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('login_error_banner')), findsOneWidget);
-    expect(find.text('No organisation found with this code.'), findsNWidgets(2));
+    expect(find.byKey(const Key('login_error_banner')), findsNothing);
+    expect(find.text('No organisation found with this code.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('login_org_code_field')), 'demo-org');
     await tester.enterText(find.byKey(const Key('login_password_field')), 'password');

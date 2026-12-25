@@ -181,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.stretch,
                                       children: [
-                                        if (errorMessage != null) ...[
+                                        if (errorMessage != null && fieldErrors.isEmpty) ...[
                                           Container(
                                             key: const Key('login_error_banner'),
                                             margin: const EdgeInsets.only(bottom: 22),
