@@ -1,0 +1,191 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/employee.dart';
+import '../models/employee_payload.dart';
+import '../services/employee_api_service.dart';
+
+enum EmployeeFilter {
+  all('All'),
+  veterans('Veterans'),
+  active('Active'),
+  inactive('Inactive');
+
+  const EmployeeFilter(this.label);
+
+  final String label;
+}
+
+class EmployeeController extends ChangeNotifier {
+  EmployeeController({required EmployeeApiService apiService})
+    : _apiService = apiService;
+
+  final EmployeeApiService _apiService;
+
+  List<Employee> _employees = const [];
+  bool _isLoading = false;
+  bool _hasLoaded = false;
+  String? _errorMessage;
+  String _searchQuery = '';
+  EmployeeFilter _activeFilter = EmployeeFilter.all;
+  final Set<int> _deletingIds = {};
+  bool _disposed = false;
+
+  List<Employee> get employees => _employees;
+  bool get isLoading => _isLoading;
+  bool get hasLoaded => _hasLoaded;
+  String? get errorMessage => _errorMessage;
+  String get searchQuery => _searchQuery;
+  EmployeeFilter get activeFilter => _activeFilter;
+
+  bool isDeleting(int id) => _deletingIds.contains(id);
+
+  // Header KPI figures always come from the full loaded dataset using backend flags only.
+  int get totalCount => _employees.length;
+  int get activeCount => _employees.where((e) => e.isActive).length;
+  int get veteranCount => _employees.where((e) => e.isHighlighted).length;
+
+  bool get hasActiveFilters =>
+      _searchQuery.trim().isNotEmpty || _activeFilter != EmployeeFilter.all;
+
+  List<Employee> get filteredEmployees {
+    final query = _searchQuery.trim().toLowerCase();
+
+    return _employees.where((employee) {
+      final matchesFilter = switch (_activeFilter) {
+        EmployeeFilter.all => true,
+        EmployeeFilter.veterans => employee.isHighlighted,
+        EmployeeFilter.active => employee.isActive,
+        EmployeeFilter.inactive => !employee.isActive,
+      };
+
+      if (!matchesFilter) {
+        return false;
+      }
+      if (query.isEmpty) {
+        return true;
+      }
+      return employee.name.toLowerCase().contains(query);
+    }).toList();
+  }
+
+  Future<void> loadEmployees() async {
+    _isLoading = true;
+    _errorMessage = null;
+    _notify();
+
+    try {
+      final fetched = await _apiService.fetchEmployees();
+      _employees = _sortEmployees(fetched);
+      _hasLoaded = true;
+      _errorMessage = null;
+    } on ApiException catch (error) {
+      _errorMessage = error.message;
+    } catch (_) {
+      _errorMessage = 'Something went wrong while loading employees.';
+    } finally {
+      _isLoading = false;
+      _notify();
+    }
+  }
+
+  void setSearchQuery(String value) {
+    if (_searchQuery == value) {
+      return;
+    }
+    _searchQuery = value;
+    _notify();
+  }
+
+  void setFilter(EmployeeFilter filter) {
+    if (_activeFilter == filter) {
+      return;
+    }
+    _activeFilter = filter;
+    _notify();
+  }
+
+  void clearFilters() {
+    if (!hasActiveFilters) {
+      return;
+    }
+    _searchQuery = '';
+    _activeFilter = EmployeeFilter.all;
+    _notify();
+  }
+
+  /// Creates an employee on the backend and inserts the server-returned record
+  /// (so `tenure_years`, `tenure_months`, and `is_highlighted` stay server-computed).
+  Future<Employee> createEmployee(EmployeePayload payload) async {
+    final created = await _apiService.createEmployee(payload);
+    _employees = _sortEmployees([..._employees, created]);
+    _hasLoaded = true;
+    _errorMessage = null;
+    _notify();
+    return created;
+  }
+
+  /// Updates an employee on the backend and replaces the local entry with the
+  /// server-returned record.
+  Future<Employee> updateEmployee(int id, EmployeePayload payload) async {
+    try {
+      final updated = await _apiService.updateEmployee(id, payload);
+      _employees = _sortEmployees([
+        for (final existing in _employees)
+          if (existing.id == id) updated else existing,
+      ]);
+      _notify();
+      return updated;
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) {
+        _employees = _employees.where((e) => e.id != id).toList();
+        _notify();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> deleteEmployee(int id) async {
+    if (_deletingIds.contains(id)) {
+      return;
+    }
+    _deletingIds.add(id);
+    _notify();
+
+    try {
+      await _apiService.deleteEmployee(id);
+      _employees = _employees.where((e) => e.id != id).toList();
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) {
+        _employees = _employees.where((e) => e.id != id).toList();
+      }
+      rethrow;
+    } finally {
+      _deletingIds.remove(id);
+      _notify();
+    }
+  }
+
+  List<Employee> _sortEmployees(List<Employee> items) {
+    final sorted = List<Employee>.of(items);
+    sorted.sort((a, b) {
+      final dateOrder = a.joiningDate.compareTo(b.joiningDate);
+      if (dateOrder != 0) {
+        return dateOrder;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return sorted;
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
