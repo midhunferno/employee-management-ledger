@@ -16,8 +16,8 @@ class EmployeeController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $employees = Employee::query()
-            ->orderBy('joining_date')
-            ->orderBy('name')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->get();
 
         return EmployeeResource::collection($employees);

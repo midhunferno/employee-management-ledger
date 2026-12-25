@@ -284,6 +284,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Maya Lin'), findsOneWidget);
+    expect(tester.widgetList<EmployeeCard>(find.byType(EmployeeCard)).first.employee.id, 99);
     expect(find.byKey(const Key('veteran_badge_99')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('4')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kpi_veterans')), matching: find.text('2')), findsOneWidget);

@@ -168,11 +168,15 @@ class EmployeeController extends ChangeNotifier {
   List<Employee> _sortEmployees(List<Employee> items) {
     final sorted = List<Employee>.of(items);
     sorted.sort((a, b) {
-      final dateOrder = a.joiningDate.compareTo(b.joiningDate);
-      if (dateOrder != 0) {
-        return dateOrder;
+      final aCreated = a.createdAt;
+      final bCreated = b.createdAt;
+      if (aCreated != null && bCreated != null) {
+        final createdOrder = bCreated.compareTo(aCreated);
+        if (createdOrder != 0) {
+          return createdOrder;
+        }
       }
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return b.id.compareTo(a.id);
     });
     return sorted;
   }
