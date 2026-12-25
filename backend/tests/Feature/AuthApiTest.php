@@ -246,7 +246,7 @@ class AuthApiTest extends TestCase
 
         $this->assertDatabaseCount('organisations', 1);
         $this->assertDatabaseCount('users', 1);
-        $this->assertDatabaseCount('employees', 15);
+        $this->assertDatabaseCount('employees', 45);
 
         $token = $this->postJson('/api/login', [
             'organisation_code' => 'demo-org',
@@ -257,6 +257,6 @@ class AuthApiTest extends TestCase
         $this->withHeader('Authorization', "Bearer {$token}")
             ->getJson('/api/employees')
             ->assertOk()
-            ->assertJsonCount(15, 'data');
+            ->assertJsonCount(45, 'data');
     }
 }

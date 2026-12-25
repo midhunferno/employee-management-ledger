@@ -395,13 +395,13 @@ class EmployeeApiTest extends TestCase
         $this->seed(EmployeeSeeder::class);
         $this->seed(EmployeeSeeder::class);
 
-        $this->assertDatabaseCount('employees', 15);
+        $this->assertDatabaseCount('employees', 45);
 
         $items = collect($this->getJson('/api/employees')->assertOk()->json('data'))
             ->keyBy('name');
 
-        $this->assertSame(11, $items->where('is_active', true)->count());
-        $this->assertSame(4, $items->where('is_highlighted', true)->count());
+        $this->assertSame(33, $items->where('is_active', true)->count());
+        $this->assertSame(14, $items->where('is_highlighted', true)->count());
 
         // Meera Kulkarni: active 8 years
         $this->assertSame(8, $items['Meera Kulkarni']['tenure_years']);
