@@ -53,25 +53,44 @@ class AuthApiTest extends TestCase
         $this->assertNotEmpty($response->json('token'));
     }
 
-    public function test_wrong_password_email_org_code_or_cross_org_user_all_return_same_general_error(): void
+    public function test_wrong_password_email_org_code_or_cross_org_user_return_detailed_validation_errors(): void
     {
         $this->createOrgWithAdmin('org-one', 'one@org.example', 'correct-pass');
         $this->createOrgWithAdmin('org-two', 'two@org.example', 'other-pass');
 
         $cases = [
-            'wrong password' => ['org-one', 'one@org.example', 'wrong-pass'],
-            'wrong email' => ['org-one', 'missing@org.example', 'correct-pass'],
-            'wrong organisation code' => ['missing-org', 'one@org.example', 'correct-pass'],
-            'user from another organisation' => ['org-two', 'one@org.example', 'correct-pass'],
+            'wrong organisation code' => [
+                ['missing-org', 'one@org.example', 'correct-pass'],
+                'organisation_code',
+                'No organisation found with this code.',
+            ],
+            'wrong email' => [
+                ['org-one', 'missing@org.example', 'correct-pass'],
+                'email',
+                'No account found with this email for this organisation.',
+            ],
+            'user from another organisation' => [
+                ['org-two', 'one@org.example', 'correct-pass'],
+                'email',
+                'No account found with this email for this organisation.',
+            ],
+            'wrong password' => [
+                ['org-one', 'one@org.example', 'wrong-pass'],
+                'password',
+                'Incorrect password. Please try again.',
+            ],
         ];
 
-        foreach ($cases as $label => [$orgCode, $email, $password]) {
+        foreach ($cases as [$input, $field, $expectedMessage]) {
+            [$orgCode, $email, $password] = $input;
+
             $this->postJson('/api/login', [
                 'organisation_code' => $orgCode,
                 'email' => $email,
                 'password' => $password,
             ])->assertUnauthorized()
-                ->assertExactJson(['message' => 'Invalid login details.']);
+                ->assertJsonPath('message', $expectedMessage)
+                ->assertJsonPath("errors.{$field}.0", $expectedMessage);
         }
     }
 

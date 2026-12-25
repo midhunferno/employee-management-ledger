@@ -167,11 +167,17 @@ void main() {
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-    completer.completeError(const ApiException('Invalid login details.', statusCode: 401));
+    completer.completeError(
+      const ValidationException(
+        'No organisation found with this code.',
+        {'organisation_code': 'No organisation found with this code.'},
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login_error_banner')), findsOneWidget);
-    expect(find.text('Invalid login details.'), findsOneWidget);
+    expect(find.text('No organisation found with this code.'), findsNWidgets(2));
 
+    await tester.enterText(find.byKey(const Key('login_org_code_field')), 'demo-org');
     await tester.enterText(find.byKey(const Key('login_password_field')), 'password');
     await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();

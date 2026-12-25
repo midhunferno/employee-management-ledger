@@ -21,16 +21,41 @@ class AuthController extends Controller
             ->where('code', $credentials['organisation_code'])
             ->first();
 
-        $user = $organisation
-            ? User::query()
-                ->where('organisation_id', $organisation->id)
-                ->where('email', $credentials['email'])
-                ->first()
-            : null;
+        if (! $organisation) {
+            $message = 'No organisation found with this code.';
 
-        if (! $organisation || ! $user || ! Hash::check($credentials['password'], $user->password)) {
             return response()->json([
-                'message' => 'Invalid login details.',
+                'message' => $message,
+                'errors' => [
+                    'organisation_code' => [$message],
+                ],
+            ], 401);
+        }
+
+        $user = User::query()
+            ->where('organisation_id', $organisation->id)
+            ->where('email', $credentials['email'])
+            ->first();
+
+        if (! $user) {
+            $message = 'No account found with this email for this organisation.';
+
+            return response()->json([
+                'message' => $message,
+                'errors' => [
+                    'email' => [$message],
+                ],
+            ], 401);
+        }
+
+        if (! Hash::check($credentials['password'], $user->password)) {
+            $message = 'Incorrect password. Please try again.';
+
+            return response()->json([
+                'message' => $message,
+                'errors' => [
+                    'password' => [$message],
+                ],
             ], 401);
         }
 

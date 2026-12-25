@@ -47,9 +47,15 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  InputDecoration _underlineDecoration(String hint, {Widget? suffixIcon}) {
+  InputDecoration _underlineDecoration(
+    String hint, {
+    Widget? suffixIcon,
+    String? errorText,
+  }) {
     return InputDecoration(
       hintText: hint,
+      errorText: errorText,
+      errorMaxLines: 2,
       hintStyle: const TextStyle(
         fontFamily: LedgerFonts.mono,
         fontSize: 15,
@@ -91,6 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
           builder: (context, _) {
             final isSubmitting = widget.controller.isSubmitting;
             final errorMessage = widget.controller.errorMessage;
+            final fieldErrors = widget.controller.fieldErrors;
 
             return LayoutBuilder(
               builder: (context, constraints) {
@@ -207,8 +214,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                             fontSize: 15,
                                             color: LedgerColors.ink,
                                           ),
-                                          decoration: _underlineDecoration('demo-org'),
-                                          onChanged: (_) => widget.controller.clearError(),
+                                          decoration: _underlineDecoration(
+                                            'demo-org',
+                                            errorText: fieldErrors['organisation_code'],
+                                          ),
+                                          onChanged: (_) => widget.controller.clearFieldError('organisation_code'),
                                           validator: (value) {
                                             if ((value ?? '').trim().isEmpty) {
                                               return 'Organisation code is required.';
@@ -229,8 +239,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                             fontSize: 15,
                                             color: LedgerColors.ink,
                                           ),
-                                          decoration: _underlineDecoration('admin@demo.example'),
-                                          onChanged: (_) => widget.controller.clearError(),
+                                          decoration: _underlineDecoration(
+                                            'admin@demo.example',
+                                            errorText: fieldErrors['email'],
+                                          ),
+                                          onChanged: (_) => widget.controller.clearFieldError('email'),
                                           validator: (value) {
                                             final trimmed = (value ?? '').trim();
                                             if (trimmed.isEmpty) {
@@ -258,6 +271,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           ),
                                           decoration: _underlineDecoration(
                                             '••••••••',
+                                            errorText: fieldErrors['password'],
                                             suffixIcon: IconButton(
                                               tooltip: _obscurePassword
                                                   ? 'Show password'
@@ -274,7 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ),
                                             ),
                                           ),
-                                          onChanged: (_) => widget.controller.clearError(),
+                                          onChanged: (_) => widget.controller.clearFieldError('password'),
                                           validator: (value) {
                                             if ((value ?? '').isEmpty) {
                                               return 'Password is required.';

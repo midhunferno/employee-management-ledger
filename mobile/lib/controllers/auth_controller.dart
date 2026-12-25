@@ -22,6 +22,7 @@ class AuthController extends ChangeNotifier {
   bool _isInitializing = true;
   bool _isSubmitting = false;
   String? _errorMessage;
+  Map<String, String> _fieldErrors = const {};
   bool _disposed = false;
 
   AuthSession? get session => _session;
@@ -29,6 +30,7 @@ class AuthController extends ChangeNotifier {
   bool get isSubmitting => _isSubmitting;
   bool get isAuthenticated => _session != null;
   String? get errorMessage => _errorMessage;
+  Map<String, String> get fieldErrors => _fieldErrors;
 
   Future<void> restoreSession() async {
     try {
@@ -54,6 +56,7 @@ class AuthController extends ChangeNotifier {
   }) async {
     _isSubmitting = true;
     _errorMessage = null;
+    _fieldErrors = const {};
     _notify();
 
     try {
@@ -66,8 +69,13 @@ class AuthController extends ChangeNotifier {
       _session = session;
       _apiService.setAuthToken(session.token);
       _errorMessage = null;
+      _fieldErrors = const {};
       onSignedIn?.call();
       return true;
+    } on ValidationException catch (error) {
+      _fieldErrors = Map<String, String>.of(error.fieldErrors);
+      _errorMessage = error.message;
+      return false;
     } on ApiException catch (error) {
       _errorMessage = error.message;
       return false;
@@ -100,9 +108,20 @@ class AuthController extends ChangeNotifier {
   }
 
   void clearError() {
-    if (_errorMessage == null) {
+    if (_errorMessage == null && _fieldErrors.isEmpty) {
       return;
     }
+    _errorMessage = null;
+    _fieldErrors = const {};
+    _notify();
+  }
+
+  void clearFieldError(String field) {
+    if (!_fieldErrors.containsKey(field) && _errorMessage == null) {
+      return;
+    }
+    final next = Map<String, String>.of(_fieldErrors)..remove(field);
+    _fieldErrors = next;
     _errorMessage = null;
     _notify();
   }
@@ -111,6 +130,7 @@ class AuthController extends ChangeNotifier {
     _session = null;
     _apiService.setAuthToken(null);
     _errorMessage = message;
+    _fieldErrors = const {};
     onSignedOut?.call();
     _notify();
     try {

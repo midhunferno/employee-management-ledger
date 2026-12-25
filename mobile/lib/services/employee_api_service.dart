@@ -30,8 +30,9 @@ class ApiException implements Exception {
 class ValidationException extends ApiException {
   const ValidationException(
     super.message,
-    this.fieldErrors,
-  ) : super(statusCode: 422);
+    this.fieldErrors, {
+    super.statusCode = 422,
+  });
 
   final Map<String, String> fieldErrors;
 }
@@ -94,7 +95,11 @@ class EmployeeApiService {
     );
 
     if (response.statusCode == 401) {
-      throw const ApiException('Invalid login details.', statusCode: 401);
+      throw _parseValidationLikeError(
+        response.body,
+        statusCode: 401,
+        fallback: 'Invalid login details.',
+      );
     }
 
     if (response.statusCode == 429) {
@@ -264,25 +269,11 @@ class EmployeeApiService {
     }
 
     if (response.statusCode == 422) {
-      try {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) {
-          final rawErrors = decoded['errors'];
-          final fieldErrors = <String, String>{};
-          if (rawErrors is Map) {
-            rawErrors.forEach((key, value) {
-              if (value is List && value.isNotEmpty) {
-                fieldErrors[key.toString()] = value.first.toString();
-              }
-            });
-          }
-          final message = decoded['message']?.toString() ?? 'Please fix the highlighted fields.';
-          return ValidationException(message, fieldErrors);
-        }
-      } catch (_) {
-        // Fall through to generic validation message.
-      }
-      return const ValidationException('Please check the entered values.', {});
+      return _parseValidationLikeError(
+        response.body,
+        statusCode: 422,
+        fallback: 'Please check the entered values.',
+      );
     }
 
     if (response.statusCode == 404) {
@@ -290,6 +281,35 @@ class EmployeeApiService {
     }
 
     return ApiException(fallback, statusCode: response.statusCode);
+  }
+
+  ApiException _parseValidationLikeError(
+    String body, {
+    required int statusCode,
+    required String fallback,
+  }) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final rawErrors = decoded['errors'];
+        final fieldErrors = <String, String>{};
+        if (rawErrors is Map) {
+          rawErrors.forEach((key, value) {
+            if (value is List && value.isNotEmpty) {
+              fieldErrors[key.toString()] = value.first.toString();
+            }
+          });
+        }
+        final message = decoded['message']?.toString() ?? fallback;
+        if (statusCode == 422 || fieldErrors.isNotEmpty) {
+          return ValidationException(message, fieldErrors, statusCode: statusCode);
+        }
+        return ApiException(message, statusCode: statusCode);
+      }
+    } catch (_) {
+      // Fall through to fallback message.
+    }
+    return ApiException(fallback, statusCode: statusCode);
   }
 
   void dispose() {

@@ -315,7 +315,15 @@ void main() {
           expect(body['organisation_code'], 'demo-org');
           expect(body['email'], 'admin@demo.example');
           if (body['password'] == 'wrong') {
-            return http.Response(jsonEncode({'message': 'Invalid login details.'}), 401);
+            return http.Response(
+              jsonEncode({
+                'message': 'Incorrect password. Please try again.',
+                'errors': {
+                  'password': ['Incorrect password. Please try again.'],
+                },
+              }),
+              401,
+            );
           }
           if (body['password'] == 'limit') {
             return http.Response(jsonEncode({'message': 'Too many attempts.'}), 429);
@@ -353,7 +361,12 @@ void main() {
           email: '  ADMIN@DEMO.EXAMPLE ',
           password: 'wrong',
         ),
-        throwsA(isA<ApiException>().having((e) => e.message, 'msg', 'Invalid login details.')),
+        throwsA(
+          isA<ValidationException>()
+              .having((e) => e.statusCode, 'status', 401)
+              .having((e) => e.message, 'msg', 'Incorrect password. Please try again.')
+              .having((e) => e.fieldErrors['password'], 'field', 'Incorrect password. Please try again.'),
+        ),
       );
       expect(unauthorizedCalled, isFalse);
 
