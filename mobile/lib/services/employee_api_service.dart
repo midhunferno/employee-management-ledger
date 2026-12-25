@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/auth_session.dart';
 import '../models/employee.dart';
 import '../models/employee_payload.dart';
 
@@ -47,21 +48,100 @@ class EmployeeApiService {
   final http.Client _client;
   final Duration timeout;
   String? _fiveYearCutoff;
+  String? _authToken;
+  void Function()? onUnauthorized;
 
   String get baseUrl => _baseUrl;
   String? get fiveYearCutoff => _fiveYearCutoff;
+  String? get authToken => _authToken;
+
+  void setAuthToken(String? token) {
+    _authToken = (token != null && token.isNotEmpty) ? token : null;
+  }
+
+  Uri _uri(String path) => Uri.parse('$_baseUrl$path');
 
   Uri _employeesUri([int? id]) =>
-      Uri.parse(id == null ? '$_baseUrl/api/employees' : '$_baseUrl/api/employees/$id');
+      _uri(id == null ? '/api/employees' : '/api/employees/$id');
 
-  Map<String, String> get _jsonHeaders => const {
-    'Accept': 'application/json',
-    'Content-Type': 'application/json',
-  };
+  Map<String, String> _headers({bool includeJsonContentType = false}) {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (includeJsonContentType) 'Content-Type': 'application/json',
+      if (_authToken != null) 'Authorization': 'Bearer $_authToken',
+    };
+    return headers;
+  }
+
+  Future<AuthSession> login({
+    required String organisationCode,
+    required String email,
+    required String password,
+  }) async {
+    final response = await _send(
+      () => _client.post(
+        _uri('/api/login'),
+        headers: const {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'organisation_code': organisationCode.trim().toLowerCase(),
+          'email': email.trim().toLowerCase(),
+          'password': password,
+        }),
+      ),
+    );
+
+    if (response.statusCode == 401) {
+      throw const ApiException('Invalid login details.', statusCode: 401);
+    }
+
+    if (response.statusCode == 429) {
+      throw const ApiException(
+        'Too many attempts. Please wait a moment and try again.',
+        statusCode: 429,
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw _errorFromResponse(
+        response,
+        fallback: 'Unable to sign in right now. Please try again.',
+        notifyUnauthorized: false,
+      );
+    }
+
+    final decoded = _decodeJsonMap(response.body);
+    try {
+      return AuthSession.fromJson(decoded);
+    } catch (_) {
+      throw const ApiException('Received an invalid login response from the server.');
+    }
+  }
+
+  Future<void> logout() async {
+    final response = await _send(
+      () => _client.post(
+        _uri('/api/logout'),
+        headers: _headers(),
+      ),
+    );
+
+    if (response.statusCode != 204 &&
+        response.statusCode != 200 &&
+        response.statusCode != 401) {
+      throw _errorFromResponse(
+        response,
+        fallback: 'Could not sign out cleanly.',
+        notifyUnauthorized: false,
+      );
+    }
+  }
 
   Future<List<Employee>> fetchEmployees() async {
     final response = await _send(
-      () => _client.get(_employeesUri(), headers: const {'Accept': 'application/json'}),
+      () => _client.get(_employeesUri(), headers: _headers()),
     );
 
     if (response.statusCode != 200) {
@@ -91,7 +171,7 @@ class EmployeeApiService {
     final response = await _send(
       () => _client.post(
         _employeesUri(),
-        headers: _jsonHeaders,
+        headers: _headers(includeJsonContentType: true),
         body: jsonEncode(payload.toJson()),
       ),
     );
@@ -107,7 +187,7 @@ class EmployeeApiService {
     final response = await _send(
       () => _client.put(
         _employeesUri(id),
-        headers: _jsonHeaders,
+        headers: _headers(includeJsonContentType: true),
         body: jsonEncode(payload.toJson()),
       ),
     );
@@ -121,7 +201,7 @@ class EmployeeApiService {
 
   Future<void> deleteEmployee(int id) async {
     final response = await _send(
-      () => _client.delete(_employeesUri(id), headers: const {'Accept': 'application/json'}),
+      () => _client.delete(_employeesUri(id), headers: _headers()),
     );
 
     if (response.statusCode != 204 && response.statusCode != 200) {
@@ -168,7 +248,21 @@ class EmployeeApiService {
     throw const ApiException('Received an invalid response from the server.');
   }
 
-  ApiException _errorFromResponse(http.Response response, {required String fallback}) {
+  ApiException _errorFromResponse(
+    http.Response response, {
+    required String fallback,
+    bool notifyUnauthorized = true,
+  }) {
+    if (response.statusCode == 401) {
+      if (notifyUnauthorized) {
+        onUnauthorized?.call();
+      }
+      return const ApiException(
+        'Your session expired. Please sign in again.',
+        statusCode: 401,
+      );
+    }
+
     if (response.statusCode == 422) {
       try {
         final decoded = jsonDecode(response.body);

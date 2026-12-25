@@ -3,11 +3,35 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tenure_ledger/main.dart';
+import 'package:tenure_ledger/models/auth_session.dart';
 import 'package:tenure_ledger/models/employee.dart';
 import 'package:tenure_ledger/models/employee_payload.dart';
+import 'package:tenure_ledger/services/auth_storage.dart';
 import 'package:tenure_ledger/services/employee_api_service.dart';
 import 'package:tenure_ledger/theme/ledger_theme.dart';
 import 'package:tenure_ledger/widgets/employee_card.dart';
+
+class _TestAuthStorage implements AuthStorage {
+  AuthSession? _session = const AuthSession(
+    token: 'test-token',
+    organisationName: 'Demo Organisation',
+    organisationCode: 'demo-org',
+  );
+
+  @override
+  Future<AuthSession?> read() async => _session;
+
+  @override
+  Future<void> save(AuthSession session) async => _session = session;
+
+  @override
+  Future<void> clear() async => _session = null;
+}
+
+Widget _buildAuthedApp(EmployeeApiService service) => TenureLedgerApp(
+  apiService: service,
+  authStorage: _TestAuthStorage(),
+);
 
 class FakeEmployeeApiService extends EmployeeApiService {
   FakeEmployeeApiService({
@@ -164,7 +188,7 @@ void main() {
       initialEmployees: _sampleEmployees(),
       cutoff: '2021-12-25',
     );
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     // Headline and tab counts calculated strictly from data
@@ -217,7 +241,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('employee_card_1')));
@@ -238,7 +262,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('filter_chip_veterans')));
@@ -299,7 +323,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('add_employee_button')));
@@ -354,7 +378,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     expect(_rowBackgroundFor(tester, 3), LedgerColors.surface);
@@ -382,7 +406,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('employee_card_2')));
@@ -418,7 +442,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pump();
 
     expect(find.text('Loading employees...'), findsOneWidget);
@@ -463,7 +487,7 @@ void main() {
       cutoff: '2021-12-25',
     );
 
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -500,7 +524,7 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpWidget(_buildAuthedApp(service));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('add_employee_button')));

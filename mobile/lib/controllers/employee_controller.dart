@@ -133,6 +133,18 @@ class EmployeeController extends ChangeNotifier {
     _notify();
   }
 
+  /// Clears in-memory employee data when signing out or after a `401`.
+  void reset() {
+    _employees = const [];
+    _isLoading = false;
+    _hasLoaded = false;
+    _errorMessage = null;
+    _searchQuery = '';
+    _activeFilter = EmployeeFilter.all;
+    _deletingIds.clear();
+    _notify();
+  }
+
   /// Creates an employee on the backend and inserts the server-returned record
   /// (so `tenure_years`, `tenure_months`, and `is_highlighted` stay server-computed).
   Future<Employee> createEmployee(EmployeePayload payload) async {

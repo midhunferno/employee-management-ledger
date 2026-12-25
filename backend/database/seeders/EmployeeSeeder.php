@@ -2,7 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Models\Employee;
+use App\Models\Organisation;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 
@@ -14,6 +14,10 @@ class EmployeeSeeder extends Seeder
     public function run(): void
     {
         $today = Carbon::today();
+        $organisation = Organisation::firstOrCreate(
+            ['code' => 'demo-org'],
+            ['name' => 'Demo Organisation'],
+        );
 
         $employees = [
             [
@@ -139,7 +143,7 @@ class EmployeeSeeder extends Seeder
         ];
 
         foreach ($employees as $employee) {
-            Employee::updateOrCreate(
+            $organisation->employees()->updateOrCreate(
                 ['email' => $employee['email']],
                 $employee,
             );

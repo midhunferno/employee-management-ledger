@@ -9,14 +9,17 @@ use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 
 class EmployeeController extends Controller
 {
-    public function index(): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $employees = Employee::query()
+        $employees = $request->user()
+            ->organisation
+            ->employees()
             ->orderBy('joining_date')
             ->orderBy('name')
             ->get();
@@ -28,14 +31,19 @@ class EmployeeController extends Controller
         ]);
     }
 
-    public function show(Employee $employee): EmployeeResource
+    public function show(Request $request, Employee $employee): EmployeeResource
     {
+        $this->ensureSameOrganisation($request, $employee);
+
         return new EmployeeResource($employee);
     }
 
     public function store(StoreEmployeeRequest $request): JsonResponse
     {
-        $employee = Employee::create($request->validated());
+        $employee = $request->user()
+            ->organisation
+            ->employees()
+            ->create($request->validated());
 
         return (new EmployeeResource($employee))
             ->response()
@@ -44,15 +52,27 @@ class EmployeeController extends Controller
 
     public function update(UpdateEmployeeRequest $request, Employee $employee): EmployeeResource
     {
+        $this->ensureSameOrganisation($request, $employee);
+
         $employee->update($request->validated());
 
         return new EmployeeResource($employee->fresh());
     }
 
-    public function destroy(Employee $employee): Response
+    public function destroy(Request $request, Employee $employee): Response
     {
+        $this->ensureSameOrganisation($request, $employee);
+
         $employee->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * Return 404 (not 403) so employee IDs cannot be enumerated across organisations.
+     */
+    private function ensureSameOrganisation(Request $request, Employee $employee): void
+    {
+        abort_unless($employee->organisation_id === $request->user()->organisation_id, 404);
     }
 }

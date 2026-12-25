@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\Employee;
+use App\Models\Organisation;
+use App\Models\User;
 use Carbon\Carbon;
 use Database\Seeders\EmployeeSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -13,12 +16,36 @@ class EmployeeApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    private Organisation $organisation;
+
+    private User $user;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         // Freeze "today" at 2026-12-25 so every tenure/highlight assertion is deterministic.
         Carbon::setTestNow(Carbon::create(2026, 12, 25, 10, 30, 0, 'UTC'));
+
+        $this->organisation = Organisation::factory()->create([
+            'name' => 'Demo Organisation',
+            'code' => 'demo-org',
+        ]);
+        $this->user = User::factory()->create([
+            'organisation_id' => $this->organisation->id,
+        ]);
+        Sanctum::actingAs($this->user);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function createEmployee(array $attributes = []): Employee
+    {
+        return Employee::factory()->create([
+            'organisation_id' => $this->organisation->id,
+            ...$attributes,
+        ]);
     }
 
     protected function tearDown(): void
@@ -30,17 +57,17 @@ class EmployeeApiTest extends TestCase
 
     public function test_index_returns_expected_json_structure_types_and_order(): void
     {
-        $older = Employee::factory()->create([
+        $older = $this->createEmployee([
             'name' => 'Zoe Older',
             'joining_date' => '2019-06-15',
             'is_active' => true,
         ]);
-        $tieB = Employee::factory()->create([
+        $tieB = $this->createEmployee([
             'name' => 'Beta Tie',
             'joining_date' => '2024-01-10',
             'is_active' => true,
         ]);
-        $tieA = Employee::factory()->create([
+        $tieA = $this->createEmployee([
             'name' => 'Alpha Tie',
             'joining_date' => '2024-01-10',
             'is_active' => false,
@@ -100,7 +127,7 @@ class EmployeeApiTest extends TestCase
         int $expectedMonths,
         bool $expectedHighlighted,
     ): void {
-        Employee::factory()->create([
+        $this->createEmployee([
             'joining_date' => $joiningDate,
             'is_active' => $isActive,
         ]);
@@ -139,7 +166,7 @@ class EmployeeApiTest extends TestCase
 
     public function test_leap_day_joining_date_and_leap_day_today_boundaries(): void
     {
-        $leapHire = Employee::factory()->create([
+        $leapHire = $this->createEmployee([
             'joining_date' => '2020-02-29',
             'is_active' => true,
         ]);
@@ -159,7 +186,7 @@ class EmployeeApiTest extends TestCase
         $this->assertSame(true, $after['is_highlighted']);
 
         // Leap day "today": 2028-02-29 - 5 years resolves to 2023-03-01
-        $feb28Hire = Employee::factory()->create([
+        $feb28Hire = $this->createEmployee([
             'joining_date' => '2023-02-28',
             'is_active' => true,
         ]);
@@ -172,7 +199,7 @@ class EmployeeApiTest extends TestCase
 
     public function test_show_returns_single_employee_or_404(): void
     {
-        $employee = Employee::factory()->create([
+        $employee = $this->createEmployee([
             'joining_date' => '2018-12-25',
             'is_active' => true,
         ]);
@@ -222,7 +249,7 @@ class EmployeeApiTest extends TestCase
 
     public function test_store_rejects_invalid_duplicate_and_future_dated_payloads(): void
     {
-        Employee::factory()->create(['email' => 'existing@tenureledger.example']);
+        $this->createEmployee(['email' => 'existing@tenureledger.example']);
 
         // Missing / whitespace-only fields
         $this->postJson('/api/employees', [
@@ -256,7 +283,7 @@ class EmployeeApiTest extends TestCase
 
     public function test_put_update_recomputes_highlight_and_allows_keeping_own_email(): void
     {
-        $employee = Employee::factory()->create([
+        $employee = $this->createEmployee([
             'name' => 'Jordan Lee',
             'email' => 'jordan@tenureledger.example',
             'joining_date' => '2021-12-25', // exactly 5y -> not highlighted
@@ -293,8 +320,8 @@ class EmployeeApiTest extends TestCase
 
     public function test_patch_supports_partial_update_and_validates_conflicts_and_missing_records(): void
     {
-        Employee::factory()->create(['email' => 'other@tenureledger.example']);
-        $employee = Employee::factory()->create([
+        $this->createEmployee(['email' => 'other@tenureledger.example']);
+        $employee = $this->createEmployee([
             'email' => 'alice@tenureledger.example',
             'joining_date' => '2018-01-01',
             'is_active' => true,
@@ -327,7 +354,7 @@ class EmployeeApiTest extends TestCase
 
     public function test_destroy_deletes_employee_and_returns_404_when_missing(): void
     {
-        $employee = Employee::factory()->create();
+        $employee = $this->createEmployee();
 
         $this->deleteJson("/api/employees/{$employee->id}")
             ->assertNoContent();
@@ -409,7 +436,7 @@ class EmployeeApiTest extends TestCase
     #[DataProvider('weakEmailProvider')]
     public function test_store_and_update_reject_weak_or_malformed_emails(string $invalidEmail): void
     {
-        $employee = Employee::factory()->create(['email' => 'valid@tenureledger.example']);
+        $employee = $this->createEmployee(['email' => 'valid@tenureledger.example']);
 
         $this->postJson('/api/employees', [
             'name' => 'Midhun',

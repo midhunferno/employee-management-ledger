@@ -302,5 +302,91 @@ void main() {
         ),
       );
     });
+
+    test('attaches Bearer token, handles login/logout, and triggers onUnauthorized on 401', () async {
+      String? capturedAuthHeader;
+      var unauthorizedCalled = false;
+
+      final client = MockClient((request) async {
+        capturedAuthHeader = request.headers['Authorization'];
+
+        if (request.method == 'POST' && request.url.path == '/api/login') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['organisation_code'], 'demo-org');
+          expect(body['email'], 'admin@demo.example');
+          if (body['password'] == 'wrong') {
+            return http.Response(jsonEncode({'message': 'Invalid login details.'}), 401);
+          }
+          if (body['password'] == 'limit') {
+            return http.Response(jsonEncode({'message': 'Too many attempts.'}), 429);
+          }
+          return http.Response(
+            jsonEncode({
+              'token': 'sanctum-token-xyz',
+              'user': {'id': 1, 'name': 'Demo Admin', 'email': 'admin@demo.example'},
+              'organisation': {'id': 1, 'name': 'Demo Organisation', 'code': 'demo-org'},
+            }),
+            200,
+          );
+        }
+
+        if (request.method == 'GET' && request.url.path == '/api/employees') {
+          if (capturedAuthHeader != 'Bearer sanctum-token-xyz') {
+            return http.Response(jsonEncode({'message': 'Unauthenticated.'}), 401);
+          }
+          return http.Response(jsonEncode({'data': [_sampleJson()]}), 200);
+        }
+
+        if (request.method == 'POST' && request.url.path == '/api/logout') {
+          return http.Response('', 204);
+        }
+
+        return http.Response('', 404);
+      });
+
+      final service = EmployeeApiService(client: client);
+      service.onUnauthorized = () => unauthorizedCalled = true;
+
+      await expectLater(
+        service.login(
+          organisationCode: '  DEMO-ORG  ',
+          email: '  ADMIN@DEMO.EXAMPLE ',
+          password: 'wrong',
+        ),
+        throwsA(isA<ApiException>().having((e) => e.message, 'msg', 'Invalid login details.')),
+      );
+      expect(unauthorizedCalled, isFalse);
+
+      await expectLater(
+        service.login(
+          organisationCode: 'demo-org',
+          email: 'admin@demo.example',
+          password: 'limit',
+        ),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 429)),
+      );
+
+      final session = await service.login(
+        organisationCode: 'demo-org',
+        email: 'admin@demo.example',
+        password: 'password',
+      );
+      expect(session.token, 'sanctum-token-xyz');
+      expect(session.organisationCode, 'demo-org');
+
+      service.setAuthToken(session.token);
+      final employees = await service.fetchEmployees();
+      expect(employees, hasLength(1));
+      expect(capturedAuthHeader, 'Bearer sanctum-token-xyz');
+
+      await service.logout();
+
+      service.setAuthToken('bad-token');
+      await expectLater(
+        service.fetchEmployees(),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
+      );
+      expect(unauthorizedCalled, isTrue);
+    });
   });
 }

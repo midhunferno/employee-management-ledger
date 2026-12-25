@@ -1,6 +1,6 @@
-# Employee Management App — Specification ("Tenure Ledger" — Five-Year Line)
+# Employee Management App — Specification ("Tenure Ledger" — Five-Year Line + Org Auth)
 
-> **Status:** Approved — updated for the "Five-Year Line" editorial list design, oldest-first ordering, backend `five_year_cutoff` metadata, and `Bricolage Grotesque` + `IBM Plex Mono` typography.  
+> **Status:** Draft update — **organisation login (Laravel Sanctum)** added, awaiting approval before writing any auth code.  
 > **Way of working:** Specification-driven. Any future change that differs from this document will update `docs/SPEC.md` first and be called out explicitly before code changes are made.
 
 ---
@@ -32,7 +32,8 @@ Checked on the development machine prior to drafting this specification:
   - *Fallback:* If PHP 8.2 is installed instead, we will use **Laravel 12.x** (requires PHP 8.2–8.5) and update this spec first.
 - **Required PHP extensions:** `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `curl`, `xml`, `ctype`, `fileinfo`, `tokenizer`, `json`.
 - **Flutter:** **3.41.5** (stable) / Dart **3.11.3**.
-- **Flutter packages (minimal):** `http` for networking (`flutter_test` for tests). Fonts (`Bricolage Grotesque` and `IBM Plex Mono`, OFL 1.1) will be bundled locally in `mobile/assets/fonts/` and declared in `pubspec.yaml` so rendering works offline and inside widget tests with zero extra runtime package dependencies.
+- **Flutter packages (minimal):** `http` for networking, `shared_preferences` for persisting the auth token across Chrome refreshes and Android restarts (`flutter_test` for tests). Fonts (`Bricolage Grotesque` and `IBM Plex Mono`, OFL 1.1) are bundled locally in `mobile/assets/fonts/` and declared in `pubspec.yaml`.
+- **Backend packages:** Laravel **13.x** + **Laravel Sanctum** for stateless Bearer token authentication.
 
 ---
 
@@ -59,18 +60,20 @@ Single repository with clear separation:
 ## 4. Scope
 
 ### In Scope
-- Laravel API with SQLite database (`database/database.sqlite`).
-- `employees` migration, `Employee` model, `EmployeeFactory`, `EmployeeSeeder` (15 realistic employees with dates relative to today), `EmployeeController`, and `EmployeeResource`.
-- Full CRUD REST API endpoints: `GET /api/employees`, `GET /api/employees/{id}`, `POST /api/employees`, `PUT/PATCH /api/employees/{id}`, and `DELETE /api/employees/{id}` with Form Request validation (`StoreEmployeeRequest`, `UpdateEmployeeRequest`).
-- CORS configured for local Flutter Web (`localhost` / `127.0.0.1` on any dev port) for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`.
-- Laravel feature tests covering full CRUD, validation errors, mass-assignment safety, empty state, CORS, seeder idempotency, and every highlight/tenure edge case using a frozen date (`Carbon::setTestNow`).
-- Flutter frontend ("Tenure Ledger") running on Chrome and Android with `ChangeNotifier` state management, `http` client, configurable `--dart-define=API_BASE_URL=...`, search by name, filter chips (`All`, `Veterans`, `Active`, `Inactive`), Add / Edit / Delete flows with validation and confirmation dialogs, responsive 1/2/3-column layout, subtle entrance & timeline animations, and friendly loading/empty/error + Retry states.
-- Flutter widget tests covering highlighted vs. non-highlighted vs. inactive cards, header totals, search/filtering, Add/Edit/Delete flows, server validation error display, error/empty states, and `360px` width overflow safety.
-- `README.md`, `docs/INTERVIEW_NOTES.md`, and screenshots in `docs/screenshots/`.
-- Git commit at the end of each approved phase.
+- Multi-organisation authentication using **Laravel Sanctum** Bearer tokens (`organisations` table, `users` and `employees` scoped to an organisation, rate-limited `POST /api/login`, `POST /api/logout`).
+- SQLite database (`database/database.sqlite`).
+- `organisations` & `employees` migrations, `Organisation` & `Employee` models, factories, seeders (1 demo organisation, 1 demo admin user, and the 15 relative-date sample employees assigned to the demo organisation), `AuthController`, `EmployeeController`, Form Requests, and `EmployeeResource`.
+- Full CRUD REST API endpoints protected by `auth:sanctum` and scoped to the logged-in user's organisation.
+- CORS configured for local Flutter Web (`localhost` / `127.0.0.1` on any dev port) for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` (including `Authorization` header via `allowed_headers: ['*']`).
+- Laravel feature tests covering auth (login, invalid details, rate limiting, logout, no token, cross-org isolation) plus all existing CRUD/edge-case/CORS/seeder tests.
+- Flutter login screen matching the attached green/black/white Swiss design (no sign-up, no forgot password), persisted token across refresh/restart, logout action, and automatic return to login on `401`.
+- Existing Flutter "Five-Year Line" employee list, initials avatars, details bottom sheet, Add/Edit/Delete dialogs, auto-capitalization, strong email & duplicate validation, and states preserved intact.
+- Flutter unit & widget tests covering auth flows plus all existing list/CRUD/validation tests.
 
 ### Out of Scope
-- Authentication / login / authorization.
+- Self-service sign-up / registration.
+- Forgot password / password reset emails.
+- Role-based permissions / multi-admin management UI.
 - Server-side pagination, sorting controls, or server-side search/filtering.
 - Deployment, Docker, CI/CD pipelines.
 
@@ -78,19 +81,41 @@ Single repository with clear separation:
 
 ## 5. Data Model
 
-### Table: `employees`
+### Table: `organisations`
 
 | Column | Type | Constraints | Notes |
 | --- | --- | --- | --- |
 | `id` | `integer` | Primary key, auto-increment | Laravel `$table->id()` |
+| `name` | `string` | Not null | Display name (e.g., `Demo Organisation`) |
+| `code` | `string` | Unique, not null | Lowercase slug used at login (e.g., `demo-org`) |
+| `created_at` | `timestamp` | Nullable | Laravel `$table->timestamps()` |
+| `updated_at` | `timestamp` | Nullable | Laravel `$table->timestamps()` |
+
+### Table: `users` (updated)
+Adds `organisation_id` foreign key (`constrained('organisations')->cascadeOnDelete()`, not null) so every user belongs to exactly one organisation. Uses Sanctum's `HasApiTokens` trait. Existing rows (if any) are backfilled to `demo-org` during migration.
+
+### Table: `personal_access_tokens`
+Created by Laravel Sanctum to store hashed Bearer tokens linked to `users`.
+
+### Table: `employees` (updated)
+
+| Column | Type | Constraints | Notes |
+| --- | --- | --- | --- |
+| `id` | `integer` | Primary key, auto-increment | Laravel `$table->id()` |
+| `organisation_id` | `integer` | FK -> `organisations.id` (`cascadeOnDelete`), not null | Tenant owner; backfilled to `demo-org` for any existing local rows |
 | `name` | `string` | Not null | Full display name |
-| `email` | `string` | Unique, not null | Also used as natural key for idempotent seeding |
+| `email` | `string` | Unique per organisation (`unique(['organisation_id', 'email'])`), not null | Scoped uniqueness prevents leaking employee emails across organisations |
 | `designation` | `string` | Not null | Job title (e.g., `Staff Backend Engineer`) |
 | `department` | `string` | Not null | Team/department (e.g., `Engineering`) |
 | `joining_date` | `date` | Not null | Stored as `YYYY-MM-DD`; cast to `date` in Eloquent |
 | `is_active` | `boolean` | Default `true`, not null | Cast to `boolean` in Eloquent so JSON always returns `true`/`false`, never `1`/`0` |
 | `created_at` | `timestamp` | Nullable | Laravel `$table->timestamps()` |
 | `updated_at` | `timestamp` | Nullable | Laravel `$table->timestamps()` |
+
+### Relationships
+- `Organisation` `hasMany(User::class)` and `hasMany(Employee::class)`.
+- `User` `belongsTo(Organisation::class)`.
+- `Employee` `belongsTo(Organisation::class)`.
 
 ### Ordering
 `GET /api/employees` returns employees ordered by `joining_date ASC, name ASC` (oldest joining date first, deterministic tie-breaker). This places everyone with tenure longer than 5 years above the five-year divider line and everyone else below it.
@@ -153,18 +178,46 @@ Key consequences:
 
 ## 7. API Contract
 
-RESTful endpoints registered under `/api/employees` (`Route::apiResource('employees', EmployeeController::class)`):
+### Authentication Endpoints (Laravel Sanctum)
+
+| Method | Endpoint | Auth | Rate Limit | Success | Description |
+| --- | --- | --- | --- | --- | --- |
+| `POST` | `/api/login` | Public | `5` attempts / min (keyed by org code + email + IP) | `200 OK` | Verifies `organisation_code`, `email`, and `password`; issues Bearer token |
+| `POST` | `/api/logout` | `auth:sanctum` | — | `204 No Content` | Revokes the caller's current access token |
+
+- **`POST /api/login` Request Body:**
+  - `organisation_code`: `required | string | max:64` (trimmed & lowercased)
+  - `email`: `required | email | max:255` (trimmed & lowercased)
+  - `password`: `required | string`
+- **`POST /api/login` Success (`200 OK`):**
+  ```json
+  {
+    "token": "<sanctum-plain-text-token>",
+    "user": { "id": 1, "name": "Demo Admin", "email": "admin@demo.example" },
+    "organisation": { "id": 1, "name": "Demo Organisation", "code": "demo-org" }
+  }
+  ```
+- **`POST /api/login` Failure (`401 Unauthorized`):** Always returns **one general error message** regardless of whether the organisation code, email, or password was wrong (prevents account/org enumeration):
+  ```json
+  { "message": "Invalid login details." }
+  ```
+- **Rate limit exceeded (`429 Too Many Requests`):** Standard Laravel JSON throttle response.
+
+### Employee Endpoints (All require `Authorization: Bearer <token>`)
+
+RESTful endpoints registered inside `Route::middleware('auth:sanctum')` (`Route::apiResource('employees', EmployeeController::class)`):
 
 | Method | Endpoint | Success | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/employees` | `200 OK` | List all employees ordered by `joining_date ASC, name ASC` (`{ "data": [...] }`) |
-| `GET` | `/api/employees/{employee}` | `200 OK` | Fetch a single employee (`{ "data": {...} }`), or `404` if missing |
-| `POST` | `/api/employees` | `201 Created` | Validate & create employee; returns created record (`{ "data": {...} }`) |
-| `PUT` / `PATCH` | `/api/employees/{employee}` | `200 OK` | Validate & update employee; returns updated record (`{ "data": {...} }`) |
-| `DELETE` | `/api/employees/{employee}` | `204 No Content` | Delete employee (empty body), or `404` if missing |
+| `GET` | `/api/employees` | `200 OK` | List only the logged-in organisation's employees ordered by `joining_date ASC, name ASC` (`{ "data": [...], "meta": { "five_year_cutoff": "YYYY-MM-DD" } }`) |
+| `GET` | `/api/employees/{employee}` | `200 OK` | Fetch a single employee in the caller's org (`404` if missing or belongs to another org) |
+| `POST` | `/api/employees` | `201 Created` | Validate & create employee inside the caller's org (`organisation_id` always set server-side) |
+| `PUT` / `PATCH` | `/api/employees/{employee}` | `200 OK` | Validate & update employee in the caller's org (`404` if missing or belongs to another org) |
+| `DELETE` | `/api/employees/{employee}` | `204 No Content` | Delete employee in the caller's org (`404` if missing or belongs to another org) |
 
-- **Auth:** None (out of scope)
-- **Content-Type:** `application/json` (clients send `Accept: application/json` and `Content-Type: application/json` on mutations)
+- **Tenant isolation:** Cross-organisation `show`/`update`/`destroy` requests return **`404 Not Found`** (not `403`) so employee IDs cannot be probed across organisations. Any client-supplied `organisation_id` is ignored because it is excluded from `$fillable` and validated input.
+- **Unauthenticated access:** Any missing, malformed, or revoked Bearer token returns `401 Unauthorized`.
+- **Content-Type:** `application/json` (clients send `Accept: application/json`, `Authorization: Bearer <token>`, and `Content-Type: application/json` on mutations).
 - **Response Envelope:** Standard Laravel API Resource `{ "data": ..., "meta": { "five_year_cutoff": "YYYY-MM-DD" } }` on `GET /api/employees` (single-record responses return `{ "data": {...} }`).
 
 ### Request Body & Validation Rules (`POST`, `PUT`, `PATCH`)
@@ -174,13 +227,13 @@ Handled by `StoreEmployeeRequest` and `UpdateEmployeeRequest`. On `PATCH`, rules
 | Field | Create (`POST`) / Replace (`PUT`) | Notes |
 | --- | --- | --- |
 | `name` | `required \| string \| max:120` | Trimmed on input |
-| `email` | `required \| email \| max:255 \| unique:employees,email` | On update, ignores current employee's `id` |
+| `email` | `required \| email:rfc \| regex \| max:255 \| unique:employees,email (scoped to organisation_id)` | Lowercased & trimmed; alphabetic TLD >= 2 chars; on update ignores current employee's `id` |
 | `designation` | `required \| string \| max:120` | Trimmed on input |
 | `department` | `required \| string \| max:120` | Trimmed on input |
-| `joining_date` | `required \| date_format:Y-m-d \| before_or_equal:today` | Prevents future dates via API; DB read path still clamps defensively |
+| `joining_date` | `required \| date_format:Y-m-d \| before_or_equal:today` | Uses `Carbon::today()->toDateString()` so frozen tests work |
 | `is_active` | `required \| boolean` | Accepts JSON booleans `true`/`false` |
 
-- **Mass-assignment & business-rule safety:** `$fillable` contains only those 6 columns, and the controller passes only `$request->validated()`. Any client-supplied `tenure_years`, `tenure_months`, or `is_highlighted` fields are ignored and always recalculated by the backend.
+- **Mass-assignment & business-rule safety:** `$fillable` contains only those 6 columns (`organisation_id` is assigned via the relationship), and the controller passes only `$request->validated()`. Any client-supplied `organisation_id`, `tenure_years`, `tenure_months`, or `is_highlighted` fields are ignored.
 - **Validation failure:** `422 Unprocessable Entity` with Laravel JSON `{ "message": "...", "errors": { "field": ["..."] } }`.
 
 #### Sample `GET /api/employees` Response (illustrative, assuming `today = 2026-12-25`)
@@ -250,9 +303,14 @@ Handled by `StoreEmployeeRequest` and `UpdateEmployeeRequest`. On `PATCH`, rules
 
 ---
 
-## 8. Seed Data (15 Employees, Relative Dates)
+## 8. Seed Data (Demo Organisation, Admin & 15 Employees)
 
-`EmployeeSeeder` creates 15 realistic employees relative to `Carbon::today()`, using `updateOrCreate(['email' => ...], [...])` so re-running the seeder is idempotent. Month arithmetic uses `subMonthsNoOverflow()` / `subMonthNoOverflow()` so month-end dates never spill forward.
+### Demo Organisation & Admin (`OrganisationSeeder` / `DatabaseSeeder`)
+- **Organisation:** `name`: `Demo Organisation`, `code`: `demo-org` (idempotent via `updateOrCreate(['code' => 'demo-org'], ...)`).
+- **Admin User:** `name`: `Demo Admin`, `email`: `admin@demo.example`, `password`: `password` *(demo-only local seed credentials, hashed in DB, linked to `demo-org`)* via `updateOrCreate`.
+
+### Sample Employees (`EmployeeSeeder` — 15 Employees, Relative Dates)
+`EmployeeSeeder` creates 15 realistic employees belonging to `demo-org` relative to `Carbon::today()`, using `updateOrCreate(['organisation_id' => $org->id, 'email' => ...], [...])` so re-running the seeder is idempotent. Month arithmetic uses `subMonthsNoOverflow()` / `subMonthNoOverflow()` so month-end dates never spill forward.
 
 | # | Name | Designation | Department | `joining_date` (relative to `today`) | Active | Expected Tenure | Expected Highlight | Purpose |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -302,16 +360,26 @@ A stark, high-contrast Swiss ledger aesthetic on pure white paper — bold displ
 - **IBM Plex Mono** (bundled TTFs: 400, 500, 600, 700): `TENURE LEDGER` eyebrow, search field, uppercase tab labels (`ALL 15`, `VETERANS 4`, `ACTIVE 11`, `INACTIVE 4`), designations & suffixes (`· Inactive`, `· exactly 5 years`, `· 8 months to go`), right-side tenure (`11y 4m`), and the black five-year divider band (`▲ MORE THAN 5 YEARS` / `25 DEC 2021`).
 
 ### Layout & Components
-1. **Header (`LedgerHeader`)**
-   - Top row: `TENURE LEDGER` (left, `IBM Plex Mono`) + sharp square outlined `+` button (`40×40`, `1.5px` `#111111`, `Key('add_employee_button')`, right).
+1. **Login Screen (`LoginScreen`) — matching attached Swiss green/black/white design**
+   - Top solid `#0F7A43` band: `TENURE LEDGER` eyebrow (`IBM Plex Mono`, white) + large headline **`Sign in to your organisation.`** (`Bricolage Grotesque` ExtraBold, white).
+   - Full-width `#111111` black strip: **`EVERY YEAR OF SERVICE, ON RECORD`** (`IBM Plex Mono`, uppercase, white).
+   - Clean `#FFFFFF` form body (centered `maxWidth: 480px` framed column on desktop):
+     - `ORGANISATION CODE` (underline-only field, hint `demo-org`, required).
+     - `WORK EMAIL` (underline-only field, hint `admin@demo.example`, required + email check).
+     - `PASSWORD` (underline-only obscured field, hint `••••••••`, required).
+     - Inline error banner on failed login (`"Invalid login details."`), rate limit (`429`), or network error.
+     - Full-width sharp black **`Sign in →`** button (`#111111`, height `52px`, inline loading spinner and disabled inputs while submitting).
+     - **No** sign-up link and **no** forgot-password link.
+2. **Header (`LedgerHeader`)**
+   - Top row: `TENURE LEDGER` (left, `IBM Plex Mono`) + compact `LOG OUT` button + sharp square outlined `+` button (`42×42`, `1.5px` `#111111`, `Key('add_employee_button')`, right).
    - Headline: **`<veterans> of <total>`** (in `#0F7A43`) **`have crossed the five-year line.`** (in `#111111`). Computed strictly from live API records.
-2. **Search & Tabs (`FilterToolbar`)**
+3. **Search & Tabs (`FilterToolbar`)**
    - Underline-only `Search by name` field (`1.5px` bottom `#111111` border, clear `×` button when typing).
    - Uppercase tab row with live counts (`ALL N`, `VETERANS N`, `ACTIVE N`, `INACTIVE N`), selected tab rendered bold with a crisp bottom `#111111` indicator bar. Uses `Wrap` so zero overflow at `360px`.
-3. **Full-Bleed Rows (`EmployeeCard`) — Oldest First**
+4. **Full-Bleed Rows (`EmployeeCard`) — Oldest First**
    - Sorted by `joining_date ASC, name ASC` (oldest first).
    - Sharp `0px` corners, flat (no drop shadow), hairline divider.
-   - Left fixed column: 4-digit joining year (`joining_date.substring(0, 4)`).
+   - Left column: crisp `44×44` **initials avatar** square matching the details sheet (white border on green rows, ink/muted border on white rows).
    - Middle flexible column: bold employee name + monospace subtitle:
      - Inactive: `<designation> · Inactive`
      - Exact 5 years (`joining_date == five_year_cutoff`): `<designation> · exactly 5 years`
@@ -320,15 +388,19 @@ A stark, high-contrast Swiss ledger aesthetic on pure white paper — bold displ
    - Right column: monospace `"{tenure_years}y {tenure_months}m"`.
    - Solid `#0F7A43` green fill with white text **ONLY** when `is_highlighted == true`.
    - Tapping any row opens `EmployeeDetailsSheet`.
-4. **Black Five-Year Divider Band (`FiveYearDivider`)**
+5. **Black Five-Year Divider Band (`FiveYearDivider`)**
    - Full-width `#111111` band separating employees with `joining_date < five_year_cutoff` (above) from `joining_date >= five_year_cutoff` (below).
-   - Left label: `▲ MORE THAN 5 YEARS`.
+   - Left label: vector triangle + `MORE THAN 5 YEARS`.
    - Right label: formatted cutoff date (e.g., `25 DEC 2021`).
-5. **Details Bottom Sheet (`EmployeeDetailsSheet`)**
+6. **Details Bottom Sheet (`EmployeeDetailsSheet`)**
    - Opens on row tap; retains full details (`initials`, `name`, `designation · department`, status / `5+ Year Veteran` badge, large tenure box `"with the organisation"`, `Email` / `Joined` / `Status` rows, and `Edit` / `Delete` buttons) styled in the crisp sharp-edged Bricolage Grotesque + IBM Plex Mono aesthetic.
-6. **Add / Edit Form (`EmployeeFormDialog`) & Delete Confirmation**
+7. **Add / Edit Form (`EmployeeFormDialog`) & Delete Confirmation**
    - Preserves auto-capitalization formatter, strong email validation, case-insensitive duplicate blocking, required `*` markers, date picker, and server `422` inline error handling.
-7. **Responsive Container & States**
+8. **Session Persistence, Logout & `401` Handling**
+   - Token (plus org `name`/`code`) is stored via `shared_preferences` so refreshing Chrome or restarting Android keeps the user signed in.
+   - Logout calls `POST /api/logout`, clears stored token and loaded employees, and returns to `LoginScreen`.
+   - Any `401 Unauthorized` response from an employee endpoint clears the stored token, clears in-memory employee data, shows `"Your session expired. Please sign in again."`, and returns to `LoginScreen`.
+9. **Responsive Container & States**
    - Full-bleed edge-to-edge on phone (`360px+`); centered `maxWidth: 960px` column on wide desktop screens with generous breathing room and subtle outer border so rows stay effortlessly scannable.
    - Preserves pull-to-refresh (`RefreshIndicator`), loading, empty, filtered-empty (`Clear filters`), and error (`Retry`) states.
 
@@ -342,20 +414,25 @@ mobile/lib/
 ├── theme/
 │   └── ledger_theme.dart             # Colors, typography, ThemeData tokens
 ├── models/
+│   ├── auth_session.dart             # Token + user + organisation returned by /api/login
 │   ├── employee.dart                 # Immutable model + fromJson + initials/labels helpers
 │   └── employee_payload.dart         # Form input payload (6 editable fields only) + toJson
 ├── services/
-│   └── employee_api_service.dart     # http GET/POST/PUT/DELETE, timeout, typed exceptions (incl. 422 field errors)
+│   ├── auth_storage.dart             # Persists token & org metadata via shared_preferences
+│   └── employee_api_service.dart     # http login/logout + Bearer-authenticated CRUD + 401/422 handling
 ├── controllers/
+│   ├── auth_controller.dart          # ChangeNotifier: restoreSession, login, logout, handleUnauthorized
 │   └── employee_controller.dart      # ChangeNotifier: CRUD, loading/error/data, search, filter, KPIs
 ├── screens/
-│   └── employee_list_screen.dart     # Ledger layout, responsive grid, state switching, dialogs
+│   ├── login_screen.dart             # Organisation sign-in screen (green/black/white design)
+│   └── employee_list_screen.dart     # Ledger layout, five-year line, state switching, dialogs
 └── widgets/
-    ├── ledger_header.dart            # Title + Add button + Total / Active / 5+ Year Veterans
-    ├── filter_toolbar.dart           # Search input + All/Veterans/Active/Inactive chips
-    ├── employee_card.dart            # Styled card with badge, metadata, tenure readout, Edit/Delete
-    ├── employee_form_dialog.dart     # Reusable Add/Edit form with client + server 422 validation
-    ├── tenure_timeline.dart          # Animated 0–10y bar with 5y marker
+    ├── ledger_header.dart            # Eyebrow, LOG OUT, + button, five-year line headline
+    ├── filter_toolbar.dart           # Underline search + ALL/VETERANS/ACTIVE/INACTIVE tabs
+    ├── five_year_divider.dart        # Black divider band with vector triangle + cutoff date
+    ├── employee_card.dart            # Full-bleed flat row with initials avatar & green veteran fill
+    ├── employee_details_sheet.dart   # Modal bottom sheet with Edit / Delete actions
+    ├── employee_form_dialog.dart     # Reusable Add/Edit form with auto-capitalize & validation
     └── state_views.dart              # Loading, empty, filtered-empty, error + Retry
 ```
 
@@ -421,25 +498,16 @@ mobile/lib/
 ## 13. Test Plan
 
 ### A. Backend — Laravel Feature Tests (`php artisan test`)
-All time-sensitive tests freeze the clock using `Carbon::setTestNow(Carbon::create(2026, 12, 25))` (and specific leap-year dates where noted).
+All time-sensitive tests freeze the clock using `Carbon::setTestNow(Carbon::create(2026, 12, 25))` (and specific leap-year dates where noted). Existing `EmployeeApiTest` authenticates as an organisation user via `Sanctum::actingAs($user)`.
 
-1. **API contract & types:** Returns `200 OK`, `{ "data": [...] }`, all required keys present, `is_active` and `is_highlighted` strictly boolean, `joining_date` formatted `YYYY-MM-DD`, ordered `joining_date ASC, name ASC`.
-2. **Active 8 years:** `tenure_years: 8`, `tenure_months: 0`, `is_highlighted: true`.
-3. **Active 5 years + 1 day:** `tenure_years: 5`, `tenure_months: 0`, `is_highlighted: true`.
-4. **Active exactly 5 years:** `tenure_years: 5`, `tenure_months: 0`, `is_highlighted: false`.
-5. **Active 5 years - 1 day:** `tenure_years: 4`, `tenure_months: 11`, `is_highlighted: false`.
-6. **Inactive 9 years:** `tenure_years: 9`, `tenure_months: 0`, `is_highlighted: false`.
-7. **Active joined last month:** `tenure_years: 0`, `tenure_months: 1`, `is_highlighted: false`.
-8. **Calendar tenure accuracy (non-365-day math):** Employee spanning leap years (e.g., `2020-09-25` to `2026-12-25` = `6y 3m`).
-9. **Leap-day boundary:** Employee joined `2020-02-29` is `false` on `2025-02-28` and `true` on `2025-03-01`; `2023-02-28` is `true` on `2028-02-29`.
-10. **Future joining date:** Clamped to `0y 0m`, `is_highlighted: false`.
-11. **Empty table:** `200 OK` with `{ "data": [] }`.
-12. **CORS preflight:** `OPTIONS /api/employees` with `Origin: http://localhost:54321` and `Access-Control-Request-Method: POST` returns `Access-Control-Allow-Origin: http://localhost:54321` and allows `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
-13. **Seeder verification:** Running `EmployeeSeeder` twice yields exactly 15 rows and includes all 6 required edge cases.
-14. **Show single employee:** `GET /api/employees/{id}` returns `200 OK` with computed fields; unknown ID returns `404`.
-15. **Create employee (`POST`):** Returns `201 Created`, persists record, computes `tenure_years`/`tenure_months`/`is_highlighted` on the server, ignores client-sent computed fields, and rejects invalid/missing fields, duplicate email, or future `joining_date` with `422`.
-16. **Update employee (`PUT` & `PATCH`):** Returns `200 OK`; changing `is_active` or `joining_date` flips `is_highlighted` immediately; keeping the employee's own email succeeds; colliding with another employee's email returns `422`; unknown ID returns `404`.
-17. **Delete employee (`DELETE`):** Returns `204 No Content`, removes the row from SQLite, and returns `404` for unknown/already-deleted ID.
+1. **Auth (`AuthApiTest`):**
+   - Correct login (`organisation_code`, `email`, `password`) returns `200 OK`, Sanctum token, `user`, and `organisation`.
+   - Wrong password, wrong email, wrong organisation code, and user belonging to a different organisation all return `401` with the **same** general `"Invalid login details."` message.
+   - Rate limiting blocks repeated failed attempts with `429 Too Many Requests`.
+   - `POST /api/logout` returns `204` and revokes the token so reusing it returns `401`.
+   - Accessing any employee endpoint or `/api/logout` with **no token** (or invalid token) returns `401`.
+   - Tenant isolation: org A cannot list, view (`404`), edit (`404`), or delete (`404`) org B's employee; org A `POST` ignores spoofed `organisation_id`; duplicate employee email is allowed across two different organisations and rejected (`422`) within the same organisation.
+2. **Existing API, edge-case, CORS & seeder tests (`EmployeeApiTest`):** All 29 tests preserved and authenticated, with seeder checks verifying `demo-org`, `admin@demo.example`, and all 15 sample employees attached to `demo-org`.
 
 ### B. Frontend — Flutter Widget & Unit Tests (`flutter test`)
 Uses a fake/mocked `EmployeeApiService` (or `http.testing.MockClient`) so tests run deterministically offline.
@@ -450,7 +518,8 @@ Uses a fake/mocked `EmployeeApiService` (or `http.testing.MockClient`) so tests 
 4. **Search & filter tabs:** Filtering by `VETERANS`, `ACTIVE`, `INACTIVE`, and `ALL`, case-insensitive trimmed name search, and `"Clear filters"` from the filtered-empty view.
 5. **Add / Edit / Delete flows:** Form auto-capitalization (`Bricolage Grotesque` / `IBM Plex Mono` UI), required checks on all fields, strong email + duplicate email checks, server `422` inline error handling, oldest-first placement after Add/Edit, and Cancel/Confirm Delete through the details sheet.
 6. **States & narrow viewport (`360px`):** Loading, empty, error + working Retry, and scrolling at `360 x 800` with zero overflow exceptions.
-7. **Model & service deserialization:** `Employee.fromJson` reads `tenure_years`, `tenure_months`, `is_highlighted` directly from JSON without recalculating, and `EmployeeApiService` captures optional `meta.five_year_cutoff`.
+7. **Model & service deserialization:** `Employee.fromJson` reads `tenure_years`, `tenure_months`, `is_highlighted` directly from JSON without recalculating, and `EmployeeApiService` captures optional `meta.five_year_cutoff` and attaches `Authorization: Bearer <token>`.
+8. **Auth & login flows (`login_widget_test.dart`):** Login screen renders without sign-up/forgot-password links, validates all 3 fields, shows loading state, displays `"Invalid login details."` on `401`, persists token on success, restores session on restart, logs out via `POST /api/logout`, and returns to login screen on `401` from employee endpoints.
 
 ---
 

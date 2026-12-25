@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use Carbon\Carbon;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreEmployeeRequest extends FormRequest
 {
@@ -44,7 +45,7 @@ class StoreEmployeeRequest extends FormRequest
                 'email:rfc',
                 'max:255',
                 'regex:/^[a-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,}$/i',
-                'unique:employees,email',
+                Rule::unique('employees', 'email')->where('organisation_id', $this->user()->organisation_id),
             ],
             'designation' => ['required', 'string', 'max:120'],
             'department' => ['required', 'string', 'max:120'],

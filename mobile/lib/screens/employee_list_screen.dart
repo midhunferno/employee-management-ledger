@@ -13,9 +13,14 @@ import '../widgets/ledger_header.dart';
 import '../widgets/state_views.dart';
 
 class EmployeeListScreen extends StatefulWidget {
-  const EmployeeListScreen({super.key, required this.controller});
+  const EmployeeListScreen({
+    super.key,
+    required this.controller,
+    this.onLogout,
+  });
 
   final EmployeeController controller;
+  final VoidCallback? onLogout;
 
   @override
   State<EmployeeListScreen> createState() => _EmployeeListScreenState();
@@ -216,6 +221,7 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
                               totalCount: controller.totalCount,
                               veteranCount: controller.veteranCount,
                               onAddEmployee: _openAddDialog,
+                              onLogout: widget.onLogout,
                             ),
                             FilterToolbar(
                               searchController: _searchController,

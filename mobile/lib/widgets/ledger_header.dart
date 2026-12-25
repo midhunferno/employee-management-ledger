@@ -8,11 +8,13 @@ class LedgerHeader extends StatelessWidget {
     required this.totalCount,
     required this.veteranCount,
     required this.onAddEmployee,
+    this.onLogout,
   });
 
   final int totalCount;
   final int veteranCount;
   final VoidCallback onAddEmployee;
+  final VoidCallback? onLogout;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,25 @@ class LedgerHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onLogout != null) ...[
+                TextButton(
+                  key: const Key('logout_button'),
+                  onPressed: onLogout,
+                  style: TextButton.styleFrom(
+                    foregroundColor: LedgerColors.secondaryInk,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    minimumSize: const Size(0, 42),
+                    textStyle: const TextStyle(
+                      fontFamily: LedgerFonts.mono,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  child: const Text('LOG OUT'),
+                ),
+                const SizedBox(width: 6),
+              ],
               Material(
                 color: LedgerColors.surface,
                 shape: const RoundedRectangleBorder(

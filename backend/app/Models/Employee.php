@@ -7,6 +7,7 @@ use Carbon\CarbonInterface;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Employee extends Model
 {
@@ -37,6 +38,14 @@ class Employee extends Model
             'joining_date' => 'date',
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * @return BelongsTo<Organisation, $this>
+     */
+    public function organisation(): BelongsTo
+    {
+        return $this->belongsTo(Organisation::class);
     }
 
     /**
