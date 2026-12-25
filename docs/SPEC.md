@@ -1,6 +1,6 @@
-# Employee Management App — Specification ("Tenure Ledger")
+# Employee Management App — Specification ("Tenure Ledger" — Five-Year Line)
 
-> **Status:** Approved with Full CRUD scope update (revised before Phase (a)).  
+> **Status:** Approved — updated for the "Five-Year Line" editorial list design, oldest-first ordering, backend `five_year_cutoff` metadata, and `Bricolage Grotesque` + `IBM Plex Mono` typography.  
 > **Way of working:** Specification-driven. Any future change that differs from this document will update `docs/SPEC.md` first and be called out explicitly before code changes are made.
 
 ---
@@ -32,7 +32,7 @@ Checked on the development machine prior to drafting this specification:
   - *Fallback:* If PHP 8.2 is installed instead, we will use **Laravel 12.x** (requires PHP 8.2–8.5) and update this spec first.
 - **Required PHP extensions:** `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `curl`, `xml`, `ctype`, `fileinfo`, `tokenizer`, `json`.
 - **Flutter:** **3.41.5** (stable) / Dart **3.11.3**.
-- **Flutter packages (minimal):** `http` for networking (`flutter_test` for tests). Fonts (`Space Grotesk` and `Inter`, OFL 1.1) will be bundled locally in `mobile/assets/fonts/` and declared in `pubspec.yaml` so rendering works offline and inside widget tests with zero extra runtime package dependencies.
+- **Flutter packages (minimal):** `http` for networking (`flutter_test` for tests). Fonts (`Bricolage Grotesque` and `IBM Plex Mono`, OFL 1.1) will be bundled locally in `mobile/assets/fonts/` and declared in `pubspec.yaml` so rendering works offline and inside widget tests with zero extra runtime package dependencies.
 
 ---
 
@@ -93,7 +93,10 @@ Single repository with clear separation:
 | `updated_at` | `timestamp` | Nullable | Laravel `$table->timestamps()` |
 
 ### Ordering
-`GET /api/employees` returns employees ordered by `joining_date ASC, name ASC` (longest-tenured employees first, deterministic tie-breaker). This fits the "Tenure Ledger" narrative and places veteran and boundary cases next to each other naturally.
+`GET /api/employees` returns employees ordered by `joining_date ASC, name ASC` (oldest joining date first, deterministic tie-breaker). This places everyone with tenure longer than 5 years above the five-year divider line and everyone else below it.
+
+### Five-Year Cutoff Metadata
+`GET /api/employees` also includes `meta.five_year_cutoff` (`YYYY-MM-DD`), computed on the backend via `Carbon::today()->subYears(5)->toDateString()` — the exact same threshold used by `Employee::isHighlighted()`. Flutter uses this date to label the black divider band (`▲ MORE THAN 5 YEARS` / `25 DEC 2021`) and split rows above (`joining_date < five_year_cutoff`, regardless of active status) vs. below (`joining_date >= five_year_cutoff`), while green row fill is driven **exclusively** by `is_highlighted == true`.
 
 ---
 
@@ -162,7 +165,7 @@ RESTful endpoints registered under `/api/employees` (`Route::apiResource('employ
 
 - **Auth:** None (out of scope)
 - **Content-Type:** `application/json` (clients send `Accept: application/json` and `Content-Type: application/json` on mutations)
-- **Response Envelope:** Standard Laravel API Resource `{ "data": ... }`.
+- **Response Envelope:** Standard Laravel API Resource `{ "data": ..., "meta": { "five_year_cutoff": "YYYY-MM-DD" } }` on `GET /api/employees` (single-record responses return `{ "data": {...} }`).
 
 ### Request Body & Validation Rules (`POST`, `PUT`, `PATCH`)
 
@@ -275,89 +278,59 @@ An `EmployeeFactory` is also included for clean, concise test setup (with an `in
 
 ---
 
-## 9. UI Design: "Tenure Ledger"
+## 9. UI Design: "Five-Year Line" Editorial Ledger
 
-A calm, editorial ledger aesthetic — crisp typography, generous whitespace, thin borders, minimal elevation, and unmistakable visual distinction for 5+ year veterans.
+A stark, high-contrast Swiss ledger aesthetic on pure white paper — bold display headline, monospace metadata, full-bleed flat rows, and an unmistakable black **five-year divider line**.
 
 ### Color Palette
 | Token | Hex | Usage |
 | --- | --- | --- |
-| Background | `#F6F3EC` | Warm off-white page canvas |
-| Primary Ink | `#14213D` | Headings, names, figures, active chip/button, neutral active timeline fill |
-| Secondary Ink | `#525C70` | Designations, departments, dates, captions (AA contrast >= 4.5:1 on all surfaces) |
-| Card Surface | `#FFFFFF` | Non-highlighted active employee cards & KPI tiles |
-| Card Border | `#E2DDD2` | Thin `1px` border on default cards |
-| Inactive Card Surface | `#F0EDE6` | Slightly muted surface for inactive employees |
-| Inactive Card Border | `#D9D3C7` | Muted border for inactive employees |
-| Inactive Accent / Fill | `#8A8F99` | Timeline bar fill for inactive employees |
-| **Veteran Surface** | `#E4F4E8` | **Highlighted employee cards ONLY** |
-| **Veteran Accent** | `#1B7F4B` | **Highlighted border (`1.5px`), badge pill bg (white text, ~5:1 contrast), timeline fill, avatar accent ONLY** |
-| Veteran Track | `#C8DEC9` | Subtle timeline track inside green cards |
-| Neutral Track | `#DDD7CA` | Timeline track on white/muted cards |
-| Neutral Active Pill | `#EAE6DC` bg / `#14213D` text | `"Active"` status label (NO green) |
-| Neutral Inactive Pill | `#E5E1D8` bg / `#525C70` text | `"Inactive"` status label |
+| Canvas / Row Surface | `#FFFFFF` | Page canvas and non-highlighted rows |
+| Primary Ink | `#111111` | Headline, names, search underline, active tab underline, `+` button border, five-year divider band |
+| Muted Year Ink | `#5C5C5C` | Joining year on non-highlighted rows, inactive names, unselected tabs |
+| Secondary Ink | `#444444` | Monospace designation & meta copy on white rows |
+| Row Hairline | `#E5E5E5` | `1px` bottom border between white rows |
+| Green Row Hairline | `#3B9466` | Subtle divider between consecutive green rows |
+| **Veteran Fill** | `#0F7A43` | **Solid row fill ONLY when API returns `is_highlighted == true` (plus the headline count `<veterans> of <total>` and veteran details tenure box)** |
+| Veteran Subtitle | `#E7F6ED` | Crisp light mint monospace text inside green rows |
+| Destructive | `#B42318` | Delete confirmation & form validation errors only |
 
-**Strict color rule:** Green (`#E4F4E8`, `#1B7F4B`, `#C8DEC9`) is used **ONLY** for highlighted employee cards (`is_highlighted == true`). Header figures, filter chips, primary action buttons (`+ Add Employee`, `Save`), the `Active` toggle/label, and snackbars all stay in neutral ink/paper colors so green immediately means "5+ Year Veteran" at a glance. Destructive confirmation buttons (`Delete`) use muted crimson (`#B42318`).
+**Strict green rule:** A row is filled green (`#0F7A43`) **only** when the API returns `is_highlighted == true`. Employees with tenure longer than 5 years who are **inactive** still appear **above** the five-year line (because of their joining date), but stay on a **white** row with `· Inactive`.
 
 ### Typography
-- **Space Grotesk** (bundled TTFs: Regular 400, Medium 500, SemiBold 600, Bold 700): Page title (`Tenure Ledger`), KPI figures (`15`, `11`, `4`), employee card tenure readout (`6y 3m`), badge/avatar initials.
-- **Inter** (bundled TTFs: Regular 400, Medium 500, SemiBold 600): Body copy, employee names, designations, departments, joining dates, search input, filter chips, status labels, error/empty copy.
+- **Bricolage Grotesque** (bundled TTFs: 400, 600, 700, 800): Hero headline (`4 of 15 have crossed the five-year line.`), 4-digit joining year column (`2015`), employee names, modal headings, tenure readout in details sheet.
+- **IBM Plex Mono** (bundled TTFs: 400, 500, 600, 700): `TENURE LEDGER` eyebrow, search field, uppercase tab labels (`ALL 15`, `VETERANS 4`, `ACTIVE 11`, `INACTIVE 4`), designations & suffixes (`· Inactive`, `· exactly 5 years`, `· 8 months to go`), right-side tenure (`11y 4m`), and the black five-year divider band (`▲ MORE THAN 5 YEARS` / `25 DEC 2021`).
 
 ### Layout & Components
 1. **Header (`LedgerHeader`)**
-   - Title: `Tenure Ledger` with concise subtitle: `Employee roster & 5-year service milestones`.
-   - Three large Space Grotesk stat tiles (always reflecting the **full loaded dataset**, independent of search/filter):
-     - `Total`
-     - `Active`
-     - `5+ Year Veterans`
-   - Fits cleanly in a compact 3-tile row (or adaptive spacing) with zero overflow at `360px` width.
-   - Primary neutral-ink action button: `+ Add Employee` (wraps cleanly below title on narrow `360px` screens).
-2. **Toolbar (`FilterToolbar`)**
-   - Search input (`Search by name...`) with clear (`×`) button when non-empty. Trims whitespace and performs case-insensitive substring matching on `name`.
-   - `Wrap` of neutral filter chips (never overflows horizontally at `360px`): `All`, `Veterans`, `Active`, `Inactive`.
-     - Selected chip: `#14213D` fill with `#F6F3EC` text (NOT green).
-     - Unselected chip: `#FFFFFF` fill with `#E2DDD2` border and `#14213D` text.
-3. **Employee Card (`EmployeeCard`)**
-   - Corner radius `12px`, very subtle shadow (near-flat), thin border (`1px` normal, `1.5px` `#1B7F4B` highlighted).
-   - **Inactive cards** appear slightly muted (`#F0EDE6` background, muted avatar & text tone while keeping readable contrast).
-   - Contents:
-     - **Initials avatar** (max 2 uppercase letters derived safely from `name`; `#1B7F4B` fill / white text if highlighted, `#14213D` / `#EAE6DC` if active non-highlighted, `#D8D3C9` / `#525C70` if inactive).
-     - **Name** (wraps/ellipsizes gracefully) and **status label** (`Active` or `Inactive` in neutral colors).
-     - **Highlighted badge** (`"5+ Year Veteran"`) rendered ONLY when `is_highlighted == true`.
-     - **Designation** & **Department** (e.g., `Staff Backend Engineer · Engineering`).
-     - **Email** (subtle muted line, ellipsizes cleanly).
-     - **Joining date** formatted clearly (e.g., `Joined 25 Sep 2020`, using a tiny month-name helper — no `intl` dependency required).
-     - **Tenure readout** in Space Grotesk: `"{tenure_years}y {tenure_months}m"` (e.g., `6y 3m`).
-     - **Horizontal Tenure Timeline (`TenureTimeline`)**:
-       - Fixed `0y`–`10y` horizontal track so the **5-year marker** sits at exactly `50%`, labeled `5y`.
-       - Fill ratio = `((tenure_years + tenure_months / 12.0) / 10.0).clamp(0.0, 1.0)`.
-       - Visual clarity edge case: when `is_highlighted == true` and `tenure_years == 5 && tenure_months == 0` (i.e. 5 years + 1 day), nudge fill slightly past `50%` (e.g., `0.515`) so the bar visibly crosses the `5y` marker.
-       - Employees over 10 years fill to `100%` cleanly while still showing exact text (e.g., `11y 4m`).
-     - **Card Actions:** Subtle `Edit` and `Delete` buttons aligned in the card footer (touch-friendly, neutral styling, never overflow at `360px`).
-4. **Create / Edit Form (`EmployeeFormDialog`)**
-   - Single reusable modal dialog (or full-width scrollable dialog on narrow phones) supporting both Add and Edit modes.
-   - Inputs: Name, Email, Designation, Department, Joining Date (picker capped at today, displayed as `YYYY-MM-DD`), Active switch (neutral ink styling, NO green).
-   - Client-side validation matching API rules + renders backend `422` field errors inline without discarding user input.
-   - Disables submit button and shows small progress indicator while saving to prevent double submissions.
-   - Uses the backend's returned JSON record to update state (never computes tenure or highlight locally).
-5. **Delete Confirmation Dialog**
-   - Shows the selected employee's name, `Cancel` button (neutral), and `Delete` button (`#B42318` muted crimson) with saving indicator during the request.
-   - On success, removes employee from state, updates KPI counts, and shows a calm neutral snackbar.
-   - On failure (network error, `404`, `500`), keeps dialog closed/re-shows error snackbar and leaves list consistent (re-syncs on `404` if needed).
-4. **Responsive Grid**
-   - Centered container (`maxWidth: 1280px`) with `16px` horizontal padding on narrow screens and `24px–32px` on wide screens.
-   - `< 700px`: **1 column** (phone, including `360px` width).
-   - `700px – 1099px`: **2 columns** (tablet / small browser window).
-   - `>= 1100px`: **3 columns** (desktop).
-5. **Animations**
-   - Subtle staggered card entrance (fade + `10px` upward slide, `360ms`, `Curves.easeOutCubic`, stagger capped so cards appear promptly).
-   - Horizontal timeline fill animation (`550ms`, `Curves.easeOutCubic`).
-   - Respects `MediaQuery.of(context).disableAnimations` (renders settled state immediately when reduced motion is enabled).
-6. **UI States (`StateViews`)**
-   - **Loading:** Calm ledger-toned progress indicator + `"Loading employees..."` copy (no jarring default blue spinner).
-   - **Empty (no records from API):** Friendly message + `"Retry"` button.
-   - **Filtered empty (search/filter returns 0):** Friendly message (`"No employees match your filters."`) + `"Clear filters"` button.
-   - **Error (timeout, connection refused, HTTP >= 400, invalid JSON):** Clean, plain-English error message (no raw stack traces) + `"Retry"` button.
+   - Top row: `TENURE LEDGER` (left, `IBM Plex Mono`) + sharp square outlined `+` button (`40×40`, `1.5px` `#111111`, `Key('add_employee_button')`, right).
+   - Headline: **`<veterans> of <total>`** (in `#0F7A43`) **`have crossed the five-year line.`** (in `#111111`). Computed strictly from live API records.
+2. **Search & Tabs (`FilterToolbar`)**
+   - Underline-only `Search by name` field (`1.5px` bottom `#111111` border, clear `×` button when typing).
+   - Uppercase tab row with live counts (`ALL N`, `VETERANS N`, `ACTIVE N`, `INACTIVE N`), selected tab rendered bold with a crisp bottom `#111111` indicator bar. Uses `Wrap` so zero overflow at `360px`.
+3. **Full-Bleed Rows (`EmployeeCard`) — Oldest First**
+   - Sorted by `joining_date ASC, name ASC` (oldest first).
+   - Sharp `0px` corners, flat (no drop shadow), hairline divider.
+   - Left fixed column: 4-digit joining year (`joining_date.substring(0, 4)`).
+   - Middle flexible column: bold employee name + monospace subtitle:
+     - Inactive: `<designation> · Inactive`
+     - Exact 5 years (`joining_date == five_year_cutoff`): `<designation> · exactly 5 years`
+     - Active, `1..12` months remaining to 5y: `<designation> · <N> month(s) to go`
+     - Other active: `<designation>`
+   - Right column: monospace `"{tenure_years}y {tenure_months}m"`.
+   - Solid `#0F7A43` green fill with white text **ONLY** when `is_highlighted == true`.
+   - Tapping any row opens `EmployeeDetailsSheet`.
+4. **Black Five-Year Divider Band (`FiveYearDivider`)**
+   - Full-width `#111111` band separating employees with `joining_date < five_year_cutoff` (above) from `joining_date >= five_year_cutoff` (below).
+   - Left label: `▲ MORE THAN 5 YEARS`.
+   - Right label: formatted cutoff date (e.g., `25 DEC 2021`).
+5. **Details Bottom Sheet (`EmployeeDetailsSheet`)**
+   - Opens on row tap; retains full details (`initials`, `name`, `designation · department`, status / `5+ Year Veteran` badge, large tenure box `"with the organisation"`, `Email` / `Joined` / `Status` rows, and `Edit` / `Delete` buttons) styled in the crisp sharp-edged Bricolage Grotesque + IBM Plex Mono aesthetic.
+6. **Add / Edit Form (`EmployeeFormDialog`) & Delete Confirmation**
+   - Preserves auto-capitalization formatter, strong email validation, case-insensitive duplicate blocking, required `*` markers, date picker, and server `422` inline error handling.
+7. **Responsive Container & States**
+   - Full-bleed edge-to-edge on phone (`360px+`); centered `maxWidth: 960px` column on wide desktop screens with generous breathing room and subtle outer border so rows stay effortlessly scannable.
+   - Preserves pull-to-refresh (`RefreshIndicator`), loading, empty, filtered-empty (`Clear filters`), and error (`Retry`) states.
 
 ---
 
@@ -471,17 +444,13 @@ All time-sensitive tests freeze the clock using `Carbon::setTestNow(Carbon::crea
 ### B. Frontend — Flutter Widget & Unit Tests (`flutter test`)
 Uses a fake/mocked `EmployeeApiService` (or `http.testing.MockClient`) so tests run deterministically offline.
 
-1. **Highlighted card:** Renders `#E4F4E8` background, `#1B7F4B` border, `"5+ Year Veteran"` badge, `"6y 3m"` tenure, and `5y` timeline marker.
-2. **Non-highlighted active card:** Renders `#FFFFFF` background, neutral `#E2DDD2` border, `"Active"` label, and **no** `"5+ Year Veteran"` badge.
-3. **Inactive long-tenured card (`is_highlighted: false`):** Renders muted `#F0EDE6` background, `"Inactive"` label, and **no** green / **no** `"5+ Year Veteran"` badge.
-4. **Header KPI counts:** Displays accurate `Total`, `Active`, and `5+ Year Veterans` counts from the full dataset even while a filter is active.
-5. **Search & filter chips:** Filtering by `Veterans`, `Active`, `Inactive`, and `All`, and searching by name (case-insensitive, trimmed), plus `"Clear filters"` from the filtered-empty view.
-6. **Add Employee flow:** Form validates required fields & email, submits payload, inserts server-returned record (preserving backend highlight), and updates KPI counts; server `422` errors render inline under fields without closing the dialog.
-7. **Edit Employee flow:** Pre-fills existing data, submits update, replaces card with backend response (verifying highlight updates when returned by server).
-8. **Delete Employee flow:** Cancel keeps card intact; Confirm deletes via API, removes card, and updates KPI counts.
-9. **States:** Loading state, empty API state (`[]`) with Add button & Retry, error state with working `"Retry"` button that triggers a re-fetch.
-10. **Narrow viewport (`360px`):** Renders header, Add button, chips, search bar, and all card variants (with Edit/Delete actions) at `360 x 800` with zero overflow exceptions.
-11. **Model deserialization:** `Employee.fromJson` reads `tenure_years`, `tenure_months`, and `is_highlighted` directly from JSON without recalculating.
+1. **Five-year line layout & row colors:** Sorted oldest-first by `joining_date`; employees strictly before `five_year_cutoff` (including inactive long-tenured employees) appear **above** the black `▲ MORE THAN 5 YEARS` divider labelled with formatted cutoff date (`25 DEC 2021`); employees on or after the cutoff appear **below**. Only rows with `is_highlighted == true` fill `#0F7A43` green; inactive long-tenured and exact-5y rows stay `#FFFFFF`.
+2. **Headline & tab counts:** `<veterans> of <total> have crossed the five-year line.` and uppercase tab counts (`ALL N`, `VETERANS N`, `ACTIVE N`, `INACTIVE N`) reflect the full loaded dataset even while filtered.
+3. **Details bottom sheet:** Tapping any row opens `EmployeeDetailsSheet` with full metadata (`Email`, `Joined`, `Status`, `with the organisation`, veteran badge when highlighted) and `Edit` / `Delete` actions.
+4. **Search & filter tabs:** Filtering by `VETERANS`, `ACTIVE`, `INACTIVE`, and `ALL`, case-insensitive trimmed name search, and `"Clear filters"` from the filtered-empty view.
+5. **Add / Edit / Delete flows:** Form auto-capitalization (`Bricolage Grotesque` / `IBM Plex Mono` UI), required checks on all fields, strong email + duplicate email checks, server `422` inline error handling, oldest-first placement after Add/Edit, and Cancel/Confirm Delete through the details sheet.
+6. **States & narrow viewport (`360px`):** Loading, empty, error + working Retry, and scrolling at `360 x 800` with zero overflow exceptions.
+7. **Model & service deserialization:** `Employee.fromJson` reads `tenure_years`, `tenure_months`, `is_highlighted` directly from JSON without recalculating, and `EmployeeApiService` captures optional `meta.five_year_cutoff`.
 
 ---
 

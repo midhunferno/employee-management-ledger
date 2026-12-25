@@ -71,19 +71,25 @@ class EmployeeApiTest extends TestCase
 
         $items = $response->json('data');
 
-        $this->assertSame([$tieA->id, $tieB->id, $older->id], array_column($items, 'id'));
-        $this->assertSame('2024-01-10', $items[0]['joining_date']);
-        $this->assertSame(false, $items[0]['is_active']);
-        $this->assertSame(false, $items[0]['is_highlighted']);
-        $this->assertSame(true, $items[2]['is_active']);
-        $this->assertSame(true, $items[2]['is_highlighted']);
+        $this->assertSame([$older->id, $tieA->id, $tieB->id], array_column($items, 'id'));
+        $this->assertSame('2019-06-15', $items[0]['joining_date']);
+        $this->assertSame(true, $items[0]['is_active']);
+        $this->assertSame(true, $items[0]['is_highlighted']);
+        $this->assertSame(false, $items[1]['is_active']);
+        $this->assertSame(false, $items[1]['is_highlighted']);
+        $response->assertJsonPath('meta.five_year_cutoff', '2021-12-25');
     }
 
     public function test_index_returns_empty_data_array_when_no_employees_exist(): void
     {
         $this->getJson('/api/employees')
             ->assertOk()
-            ->assertExactJson(['data' => []]);
+            ->assertExactJson([
+                'data' => [],
+                'meta' => [
+                    'five_year_cutoff' => '2021-12-25',
+                ],
+            ]);
     }
 
     #[DataProvider('highlightEdgeCasesProvider')]

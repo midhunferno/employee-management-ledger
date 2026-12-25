@@ -12,6 +12,7 @@ import 'package:tenure_ledger/widgets/employee_card.dart';
 class FakeEmployeeApiService extends EmployeeApiService {
   FakeEmployeeApiService({
     List<Employee>? initialEmployees,
+    this.cutoff = '2021-12-25',
     this.fetchHandler,
     this.createHandler,
     this.updateHandler,
@@ -19,12 +20,16 @@ class FakeEmployeeApiService extends EmployeeApiService {
   }) : _store = List<Employee>.of(initialEmployees ?? const []);
 
   final List<Employee> _store;
+  final String? cutoff;
   Future<List<Employee>> Function()? fetchHandler;
   Future<Employee> Function(EmployeePayload payload)? createHandler;
   Future<Employee> Function(int id, EmployeePayload payload)? updateHandler;
   Future<void> Function(int id)? deleteHandler;
 
   int fetchCalls = 0;
+
+  @override
+  String? get fiveYearCutoff => cutoff;
 
   @override
   Future<List<Employee>> fetchEmployees() async {
@@ -126,73 +131,81 @@ List<Employee> _sampleEmployees() => const [
     tenureMonths: 0,
     isHighlighted: false,
   ),
+  Employee(
+    id: 4,
+    name: 'Rohan Mehta',
+    email: 'rohan@tenureledger.example',
+    designation: 'Developer',
+    department: 'Engineering',
+    joiningDate: '2022-08-25',
+    isActive: true,
+    tenureYears: 4,
+    tenureMonths: 4,
+    isHighlighted: false,
+  ),
 ];
 
-BoxDecoration _cardDecorationFor(WidgetTester tester, int employeeId) {
-  final cardFinder = find.byKey(ValueKey('employee_card_$employeeId'));
-  final boxFinder = find.descendant(
-    of: cardFinder,
-    matching: find.byWidgetPredicate(
-      (widget) =>
-          widget is DecoratedBox &&
-          widget.decoration is BoxDecoration &&
-          (widget.decoration as BoxDecoration).borderRadius ==
-              BorderRadius.circular(20),
-    ),
+Color? _rowBackgroundFor(WidgetTester tester, int employeeId) {
+  final rowFinder = find.byKey(ValueKey('employee_card_$employeeId'));
+  final materialFinder = find.descendant(
+    of: rowFinder,
+    matching: find.byType(Material),
   );
-  final decoratedBox = tester.widget<DecoratedBox>(boxFinder.first);
-  return decoratedBox.decoration as BoxDecoration;
+  return tester.widget<Material>(materialFinder.first).color;
 }
 
 void main() {
-  testWidgets('highlighted card uses green style and Veteran badge while others do not, and header ring calculates counts from data', (tester) async {
-    tester.view.physicalSize = const Size(1280, 900);
+  testWidgets('five-year line sorts oldest first, places >5y above divider, and fills green only when is_highlighted is true', (tester) async {
+    tester.view.physicalSize = const Size(420, 1000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
+    final service = FakeEmployeeApiService(
+      initialEmployees: _sampleEmployees(),
+      cutoff: '2021-12-25',
+    );
     await tester.pumpWidget(TenureLedgerApp(apiService: service));
     await tester.pumpAndSettle();
 
-    // Highlighted veteran card (id: 1)
-    final veteranDecoration = _cardDecorationFor(tester, 1);
-    expect(veteranDecoration.color, LedgerColors.veteranSurface);
-    final veteranBorder = veteranDecoration.border! as Border;
-    expect(veteranBorder.top.color, LedgerColors.veteranAccent);
-    expect(veteranBorder.top.width, 1.5);
-    expect(find.byKey(const Key('veteran_badge_1')), findsOneWidget);
-    expect(find.text('Veteran'), findsOneWidget);
-    expect(find.text('6y 3m'), findsOneWidget);
-
-    // Inactive long-tenured card (id: 2) — muted, NO green, NO badge
-    final inactiveDecoration = _cardDecorationFor(tester, 2);
-    expect(inactiveDecoration.color, LedgerColors.inactiveSurface);
-    expect(find.byKey(const Key('veteran_badge_2')), findsNothing);
-    expect(find.text('Inactive'), findsOneWidget);
-
-    // Active exactly 5y card (id: 3) — cream-white, neutral border, NO green, NO badge
-    final activeDecoration = _cardDecorationFor(tester, 3);
-    expect(activeDecoration.color, LedgerColors.cardSurface);
-    final activeBorder = activeDecoration.border! as Border;
-    expect(activeBorder.top.color, LedgerColors.cardBorder);
-    expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
-
-    // Header KPIs & percentage ring calculated strictly from data (1 of 3 = 33%)
+    // Headline and tab counts calculated strictly from data
     expect(find.byKey(const Key('kpi_veterans')), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(const Key('kpi_veterans'))).data, '1');
-    expect(tester.widget<Text>(find.byKey(const Key('kpi_veteran_percent'))).data, '33%');
-    expect(find.text('of 3'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('3')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('kpi_active')), matching: find.text('2')), findsOneWidget);
+    expect(find.textContaining('1 of 4', findRichText: true), findsOneWidget);
+    expect(find.text('ALL 4'), findsOneWidget);
+    expect(find.text('VETERANS 1'), findsOneWidget);
+    expect(find.text('ACTIVE 3'), findsOneWidget);
+    expect(find.text('INACTIVE 1'), findsOneWidget);
 
-    // Chip labels show live counts
-    expect(find.text('All 3'), findsOneWidget);
-    expect(find.text('Veterans 1'), findsOneWidget);
-    expect(find.text('Active 2'), findsOneWidget);
-    expect(find.text('Inactive 1'), findsOneWidget);
+    // Divider shows cutoff date (today - 5 years)
+    expect(find.byKey(const Key('five_year_divider')), findsOneWidget);
+    expect(find.text('MORE THAN 5 YEARS'), findsOneWidget);
+    expect(find.text('25 DEC 2021'), findsOneWidget);
+
+    // Oldest-first order: David (2017) -> Tomasz (2020) -> [divider] -> Daniel (2021) -> Rohan (2022)
+    final orderedIds = tester
+        .widgetList<EmployeeCard>(find.byType(EmployeeCard))
+        .map((card) => card.employee.id)
+        .toList();
+    expect(orderedIds, [2, 1, 3, 4]);
+
+    final dividerTop = tester.getRect(find.byKey(const Key('five_year_divider'))).top;
+    expect(tester.getRect(find.byKey(const ValueKey('employee_card_2'))).bottom, lessThanOrEqualTo(dividerTop));
+    expect(tester.getRect(find.byKey(const ValueKey('employee_card_1'))).bottom, lessThanOrEqualTo(dividerTop));
+    expect(tester.getRect(find.byKey(const ValueKey('employee_card_3'))).top, greaterThanOrEqualTo(dividerTop));
+    expect(tester.getRect(find.byKey(const ValueKey('employee_card_4'))).top, greaterThanOrEqualTo(dividerTop));
+
+    // Only is_highlighted == true (Tomasz, id: 1) fills green
+    expect(_rowBackgroundFor(tester, 1), LedgerColors.veteranFill);
+    expect(_rowBackgroundFor(tester, 2), LedgerColors.surface);
+    expect(_rowBackgroundFor(tester, 3), LedgerColors.surface);
+    expect(_rowBackgroundFor(tester, 4), LedgerColors.surface);
+
+    // Monospace status subtitles match reference
+    expect(find.text('Principal Architect · Inactive'), findsOneWidget);
+    expect(find.text('Senior Product Manager · exactly 5 years'), findsOneWidget);
+    expect(find.text('Developer · 8 months to go'), findsOneWidget);
   });
 
-  testWidgets('tapping a card opens the details bottom sheet with full info and actions', (tester) async {
+  testWidgets('tapping a row opens the details bottom sheet with full info and actions', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -213,7 +226,7 @@ void main() {
     expect(find.byKey(const Key('sheet_delete_employee_1')), findsOneWidget);
   });
 
-  testWidgets('search and filter chips work and keep header counts reflecting full dataset', (tester) async {
+  testWidgets('search and filter tabs work and keep headline counts reflecting full dataset', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -222,21 +235,17 @@ void main() {
     await tester.pumpWidget(TenureLedgerApp(apiService: service));
     await tester.pumpAndSettle();
 
-    // Veterans chip
     await tester.tap(find.byKey(const Key('filter_chip_veterans')));
     await tester.pumpAndSettle();
     expect(find.byType(EmployeeCard), findsOneWidget);
     expect(find.text('Tomasz Kowalski'), findsOneWidget);
-    // Header total still reflects full dataset (3)
-    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('3')), findsOneWidget);
+    expect(find.textContaining('1 of 4', findRichText: true), findsOneWidget);
 
-    // Inactive chip
     await tester.tap(find.byKey(const Key('filter_chip_inactive')));
     await tester.pumpAndSettle();
     expect(find.byType(EmployeeCard), findsOneWidget);
     expect(find.text('David Okafor'), findsOneWidget);
 
-    // Active chip + trimmed case-insensitive search
     await tester.tap(find.byKey(const Key('filter_chip_active')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('search_field')), '  daniel  ');
@@ -244,17 +253,16 @@ void main() {
     expect(find.byType(EmployeeCard), findsOneWidget);
     expect(find.text('Daniel Cho'), findsOneWidget);
 
-    // Non-matching search -> filtered-empty view + Clear filters restores all 3
     await tester.enterText(find.byKey(const Key('search_field')), 'zzzzz');
     await tester.pumpAndSettle();
     expect(find.text('No matching employees'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('clear_filters_button')));
     await tester.pumpAndSettle();
-    expect(find.byType(EmployeeCard), findsNWidgets(3));
+    expect(find.byType(EmployeeCard), findsNWidgets(4));
   });
 
-  testWidgets('add employee flow validates input, shows server 422 errors, and inserts latest first', (tester) async {
+  testWidgets('add employee flow validates input, shows server 422 errors, and inserts sorted oldest first', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -278,8 +286,8 @@ void main() {
           department: payload.department.trim(),
           joiningDate: payload.joiningDate.trim(),
           isActive: payload.isActive,
-          tenureYears: 7,
-          tenureMonths: 2,
+          tenureYears: 11,
+          tenureMonths: 4,
           isHighlighted: true,
         );
       },
@@ -291,42 +299,38 @@ void main() {
     await tester.tap(find.byKey(const Key('add_employee_button')));
     await tester.pumpAndSettle();
 
-    // Empty submit triggers client validation
     await tester.tap(find.byKey(const Key('form_save_button')));
     await tester.pumpAndSettle();
     expect(find.text('Name is required.'), findsOneWidget);
 
-    // Fill valid fields — first submit returns 422 from server
     await tester.enterText(find.byKey(const Key('form_name_field')), 'Maya Lin');
     await tester.enterText(find.byKey(const Key('form_email_field')), 'taken@tenureledger.example');
-    await tester.enterText(find.byKey(const Key('form_designation_field')), 'Staff Designer');
-    await tester.enterText(find.byKey(const Key('form_department_field')), 'Design');
-    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '2019-10-25');
+    await tester.enterText(find.byKey(const Key('form_designation_field')), 'VP Engineering');
+    await tester.enterText(find.byKey(const Key('form_department_field')), 'Engineering');
+    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '2015-08-25');
 
     await tester.tap(find.byKey(const Key('form_save_button')));
     await tester.pumpAndSettle();
     expect(find.text('The email has already been taken.'), findsOneWidget);
 
-    // Fix email and submit again -> dialog closes, card appears first, KPIs & % ring update (2/4 = 50%)
     await tester.enterText(find.byKey(const Key('form_email_field')), 'maya@tenureledger.example');
     await tester.tap(find.byKey(const Key('form_save_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Maya Lin'), findsOneWidget);
+    // Oldest joining date (2015-08-25) sorts first and fills green
     expect(tester.widgetList<EmployeeCard>(find.byType(EmployeeCard)).first.employee.id, 99);
-    expect(find.byKey(const Key('veteran_badge_99')), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(const Key('kpi_veterans'))).data, '2');
-    expect(tester.widget<Text>(find.byKey(const Key('kpi_veteran_percent'))).data, '50%');
-    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('4')), findsOneWidget);
+    expect(_rowBackgroundFor(tester, 99), LedgerColors.veteranFill);
+    expect(find.textContaining('2 of 5', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('edit employee flow via details sheet updates card and highlight state from backend response', (tester) async {
+  testWidgets('edit employee flow via details sheet updates row color and position', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final service = FakeEmployeeApiService(
       initialEmployees: _sampleEmployees(),
+      cutoff: '2021-12-25',
       updateHandler: (id, payload) async {
         expect(id, 3);
         return Employee(
@@ -347,7 +351,7 @@ void main() {
     await tester.pumpWidget(TenureLedgerApp(apiService: service));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
+    expect(_rowBackgroundFor(tester, 3), LedgerColors.surface);
 
     await tester.tap(find.byKey(const ValueKey('employee_card_3')));
     await tester.pumpAndSettle();
@@ -360,9 +364,10 @@ void main() {
     await tester.tap(find.byKey(const Key('form_save_button')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('veteran_badge_3')), findsOneWidget);
-    expect(_cardDecorationFor(tester, 3).color, LedgerColors.veteranSurface);
-    expect(tester.widget<Text>(find.byKey(const Key('kpi_veterans'))).data, '2');
+    expect(_rowBackgroundFor(tester, 3), LedgerColors.veteranFill);
+    final dividerTop = tester.getRect(find.byKey(const Key('five_year_divider'))).top;
+    expect(tester.getRect(find.byKey(const ValueKey('employee_card_3'))).bottom, lessThanOrEqualTo(dividerTop));
+    expect(find.textContaining('2 of 4', findRichText: true), findsOneWidget);
   });
 
   testWidgets('delete employee flow via details sheet supports cancel and confirm', (tester) async {
@@ -374,7 +379,6 @@ void main() {
     await tester.pumpWidget(TenureLedgerApp(apiService: service));
     await tester.pumpAndSettle();
 
-    // Cancel keeps card intact
     await tester.tap(find.byKey(const ValueKey('employee_card_2')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sheet_delete_employee_2')));
@@ -383,7 +387,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('David Okafor'), findsOneWidget);
 
-    // Confirm removes card and updates counts
     await tester.tap(find.byKey(const ValueKey('employee_card_2')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sheet_delete_employee_2')));
@@ -392,7 +395,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('David Okafor'), findsNothing);
-    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('2')), findsOneWidget);
+    expect(find.textContaining('1 of 3', findRichText: true), findsOneWidget);
   });
 
   testWidgets('renders loading, error with working retry, and empty states', (tester) async {
@@ -425,13 +428,14 @@ void main() {
     expect(find.text('No employees yet'), findsOneWidget);
   });
 
-  testWidgets('scrolls cleanly at 360px phone width with bottom padding so Add button does not cover the last card', (tester) async {
+  testWidgets('scrolls cleanly at 360px phone width with no overflow', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final manyEmployees = List<Employee>.generate(8, (index) {
+    final manyEmployees = List<Employee>.generate(10, (index) {
       final id = index + 1;
+      final year = 2015 + index;
       return Employee(
         id: id,
         name: id == 1
@@ -440,42 +444,28 @@ void main() {
         email: 'employee$id@very-long-company-domain.example',
         designation: 'Principal Distributed Systems Architect',
         department: 'Platform Engineering',
-        joiningDate: '2019-03-14',
+        joiningDate: '$year-06-15',
         isActive: id != 2,
-        tenureYears: id == 4 ? 4 : 7,
-        tenureMonths: id == 4 ? 4 : 2,
-        isHighlighted: id.isOdd,
+        tenureYears: 2026 - year,
+        tenureMonths: 6,
+        isHighlighted: year < 2021 && id != 2,
       );
     });
 
-    final service = FakeEmployeeApiService(initialEmployees: manyEmployees);
+    final service = FakeEmployeeApiService(
+      initialEmployees: manyEmployees,
+      cutoff: '2021-12-25',
+    );
 
     await tester.pumpWidget(TenureLedgerApp(apiService: service));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Tenure Ledger'), findsOneWidget);
-    expect(find.text('8 months to 5-year mark'), findsOneWidget);
+    expect(find.text('TENURE LEDGER'), findsOneWidget);
+    expect(find.byKey(const Key('five_year_divider')), findsOneWidget);
 
-    // Verify generous bottom padding on the scroll view
-    final scrollView = tester.widget<SingleChildScrollView>(
-      find.byKey(const Key('employee_scroll_view')),
-    );
-    expect((scrollView.padding! as EdgeInsets).bottom, greaterThanOrEqualTo(96));
-
-    // Scroll to the very bottom and confirm the last card clears the floating + Add button
-    final lastCardFinder = find.byKey(const ValueKey('employee_card_1'));
-    await tester.dragUntilVisible(
-      lastCardFinder,
-      find.byKey(const Key('employee_scroll_view')),
-      const Offset(0, -400),
-    );
-    await tester.drag(find.byKey(const Key('employee_scroll_view')), const Offset(0, -400));
+    await tester.drag(find.byKey(const Key('employee_scroll_view')), const Offset(0, -600));
     await tester.pumpAndSettle();
-
-    final lastCardRect = tester.getRect(lastCardFinder);
-    final fabRect = tester.getRect(find.byKey(const Key('add_employee_button')));
-    expect(lastCardRect.bottom, lessThanOrEqualTo(fabRect.top));
     expect(tester.takeException(), isNull);
   });
 

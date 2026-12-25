@@ -46,8 +46,10 @@ class EmployeeApiService {
   final String _baseUrl;
   final http.Client _client;
   final Duration timeout;
+  String? _fiveYearCutoff;
 
   String get baseUrl => _baseUrl;
+  String? get fiveYearCutoff => _fiveYearCutoff;
 
   Uri _employeesUri([int? id]) =>
       Uri.parse(id == null ? '$_baseUrl/api/employees' : '$_baseUrl/api/employees/$id');
@@ -67,6 +69,10 @@ class EmployeeApiService {
     }
 
     final decoded = _decodeJsonMap(response.body);
+    final meta = decoded['meta'];
+    if (meta is Map && meta['five_year_cutoff'] is String) {
+      _fiveYearCutoff = meta['five_year_cutoff'] as String;
+    }
     final data = decoded['data'];
     if (data is! List) {
       throw const ApiException('Received an unexpected employee list format.');

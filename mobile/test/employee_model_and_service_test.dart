@@ -51,7 +51,6 @@ void main() {
       expect(employee.isHighlighted, isTrue);
       expect(employee.tenureLabel, '5y 0m');
       expect(employee.formattedJoiningDate, '20 Dec 2026');
-      expect(employee.timelineProgress, 0.515);
     });
 
     test('rejects non-boolean flags from malformed API payloads', () {
@@ -71,7 +70,7 @@ void main() {
       );
     });
 
-    test('computes initials, labels, and timeline ratios safely', () {
+    test('computes initials, labels, and five-year subtitles safely', () {
       final singleWord = Employee.fromJson(
         _sampleJson(
           name: '  Cher  ',
@@ -83,7 +82,10 @@ void main() {
       );
       expect(singleWord.initials, 'CH');
       expect(singleWord.statusLabel, 'Inactive');
-      expect(singleWord.timelineProgress, 0.5);
+      expect(
+        singleWord.ledgerSubtitle(cutoffDate: '2021-12-25'),
+        'Staff Backend Engineer · Inactive',
+      );
 
       final blankName = Employee.fromJson(
         _sampleJson(
@@ -94,8 +96,10 @@ void main() {
         ),
       );
       expect(blankName.initials, '?');
-      expect(blankName.timelineProgress, 1.0);
-      expect(blankName.tenureRingProgress, 1.0);
+      expect(
+        blankName.ledgerSubtitle(cutoffDate: '2021-12-25'),
+        'Staff Backend Engineer',
+      );
 
       final almostVeteran = Employee.fromJson(
         _sampleJson(
@@ -105,8 +109,6 @@ void main() {
           tenureMonths: 4,
         ),
       );
-      expect(almostVeteran.tenureCaption, '8 months to 5-year mark');
-      expect(almostVeteran.tenureRingProgress, closeTo(52 / 60, 0.001));
 
       final exactFiveYears = Employee.fromJson(
         _sampleJson(
@@ -117,7 +119,15 @@ void main() {
           tenureMonths: 0,
         ),
       );
-      expect(exactFiveYears.tenureCaption, 'Joined 25 Dec 2021');
+      expect(exactFiveYears.joiningYear, '2021');
+      expect(
+        exactFiveYears.ledgerSubtitle(cutoffDate: '2021-12-25'),
+        'Staff Backend Engineer · exactly 5 years',
+      );
+      expect(
+        almostVeteran.ledgerSubtitle(cutoffDate: '2021-12-25'),
+        'Staff Backend Engineer · 8 months to go',
+      );
     });
   });
 
@@ -154,7 +164,13 @@ void main() {
         seenRequests.add('${request.method} ${request.url}');
 
         if (request.method == 'GET' && request.url.path == '/api/employees') {
-          return http.Response(jsonEncode({'data': [_sampleJson()]}), 200);
+          return http.Response(
+            jsonEncode({
+              'data': [_sampleJson()],
+              'meta': {'five_year_cutoff': '2021-12-25'},
+            }),
+            200,
+          );
         }
         if (request.method == 'POST' && request.url.path == '/api/employees') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -184,6 +200,7 @@ void main() {
       final list = await service.fetchEmployees();
       expect(list, hasLength(1));
       expect(list.first.tenureLabel, '6y 3m');
+      expect(service.fiveYearCutoff, '2021-12-25');
 
       const payload = EmployeePayload(
         name: 'Maya Lin',

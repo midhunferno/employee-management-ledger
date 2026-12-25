@@ -263,9 +263,9 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                       child: Text(
                         _isEditMode ? 'Edit Employee' : 'Add Employee',
                         style: const TextStyle(
-                          fontFamily: LedgerFonts.heading,
+                          fontFamily: LedgerFonts.display,
                           fontSize: 22,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           color: LedgerColors.ink,
                         ),
                       ),
@@ -281,8 +281,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                 const Text(
                   'Tenure and 5-year veteran status are calculated automatically by the backend.',
                   style: TextStyle(
-                    fontFamily: LedgerFonts.body,
-                    fontSize: 12.5,
+                    fontFamily: LedgerFonts.mono,
+                    fontSize: 12,
                     color: LedgerColors.secondaryInk,
                   ),
                 ),
@@ -299,8 +299,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                     child: Text(
                       _generalError!,
                       style: const TextStyle(
-                        fontFamily: LedgerFonts.body,
-                        fontSize: 13,
+                        fontFamily: LedgerFonts.mono,
+                        fontSize: 12.5,
                         color: LedgerColors.destructive,
                       ),
                     ),
@@ -404,18 +404,17 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                 const SizedBox(height: 12),
                 Container(
                   decoration: BoxDecoration(
-                    color: LedgerColors.background,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: LedgerColors.cardBorder),
+                    color: LedgerColors.subtleSurface,
+                    border: Border.all(color: LedgerColors.border),
                   ),
                   child: SwitchListTile(
                     key: const Key('form_is_active_switch'),
                     title: const Text(
                       'Active employee',
                       style: TextStyle(
-                        fontFamily: LedgerFonts.body,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontFamily: LedgerFonts.display,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                         color: LedgerColors.ink,
                       ),
                     ),
@@ -424,8 +423,8 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                           ? 'Eligible for veteran status after 5 years.'
                           : 'Inactive employees are never highlighted.',
                       style: const TextStyle(
-                        fontFamily: LedgerFonts.body,
-                        fontSize: 12,
+                        fontFamily: LedgerFonts.mono,
+                        fontSize: 11.5,
                         color: LedgerColors.secondaryInk,
                       ),
                     ),
@@ -454,12 +453,10 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                       onPressed: _isSaving ? null : _handleSave,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: LedgerColors.ink,
-                        foregroundColor: LedgerColors.background,
+                        foregroundColor: LedgerColors.surface,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        shape: const RoundedRectangleBorder(),
                       ),
                       child: _isSaving
                           ? const SizedBox(
@@ -467,7 +464,7 @@ class _EmployeeFormDialogState extends State<EmployeeFormDialog> {
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: LedgerColors.background,
+                                color: LedgerColors.surface,
                               ),
                             )
                           : Text(_isEditMode ? 'Save Changes' : 'Add Employee'),

@@ -44,6 +44,26 @@ class EmployeeController extends ChangeNotifier {
   int get activeCount => _employees.where((e) => e.isActive).length;
   int get veteranCount => _employees.where((e) => e.isHighlighted).length;
 
+  /// Backend-provided `today - 5 years` date (`YYYY-MM-DD`).
+  /// Falls back to calendar `DateTime.now() - 5y` only if a response omits `meta`.
+  String get fiveYearCutoff {
+    final fromApi = _apiService.fiveYearCutoff;
+    if (fromApi != null && fromApi.isNotEmpty) {
+      return fromApi;
+    }
+    final now = DateTime.now();
+    final cutoff = DateTime(now.year - 5, now.month, now.day);
+    final y = cutoff.year.toString().padLeft(4, '0');
+    final m = cutoff.month.toString().padLeft(2, '0');
+    final d = cutoff.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// True when joining date is strictly earlier than `fiveYearCutoff` (tenure > 5 years).
+  /// Note: row green fill is still controlled EXCLUSIVELY by `employee.isHighlighted`.
+  bool isOverFiveYears(Employee employee) =>
+      employee.joiningDate.compareTo(fiveYearCutoff) < 0;
+
   bool get hasActiveFilters =>
       _searchQuery.trim().isNotEmpty || _activeFilter != EmployeeFilter.all;
 
@@ -168,15 +188,11 @@ class EmployeeController extends ChangeNotifier {
   List<Employee> _sortEmployees(List<Employee> items) {
     final sorted = List<Employee>.of(items);
     sorted.sort((a, b) {
-      final aCreated = a.createdAt;
-      final bCreated = b.createdAt;
-      if (aCreated != null && bCreated != null) {
-        final createdOrder = bCreated.compareTo(aCreated);
-        if (createdOrder != 0) {
-          return createdOrder;
-        }
+      final dateOrder = a.joiningDate.compareTo(b.joiningDate);
+      if (dateOrder != 0) {
+        return dateOrder;
       }
-      return b.id.compareTo(a.id);
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
     return sorted;
   }

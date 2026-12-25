@@ -14,8 +14,8 @@ class LoadingStateView extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            width: 28,
-            height: 28,
+            width: 26,
+            height: 26,
             child: CircularProgressIndicator(
               strokeWidth: 2.5,
               color: LedgerColors.ink,
@@ -25,8 +25,8 @@ class LoadingStateView extends StatelessWidget {
           Text(
             'Loading employees...',
             style: TextStyle(
-              fontFamily: LedgerFonts.body,
-              fontSize: 14,
+              fontFamily: LedgerFonts.mono,
+              fontSize: 13,
               color: LedgerColors.secondaryInk,
             ),
           ),
@@ -48,7 +48,7 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _StateCard(
+    return _StateBlock(
       icon: Icons.people_outline_rounded,
       title: 'No employees yet',
       message: 'Add your first employee to start tracking service milestones.',
@@ -59,9 +59,9 @@ class EmptyStateView extends StatelessWidget {
           label: const Text('Add Employee'),
           style: ElevatedButton.styleFrom(
             backgroundColor: LedgerColors.ink,
-            foregroundColor: LedgerColors.background,
+            foregroundColor: LedgerColors.surface,
             elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: const RoundedRectangleBorder(),
           ),
         ),
         OutlinedButton(
@@ -69,8 +69,8 @@ class EmptyStateView extends StatelessWidget {
           onPressed: onRetry,
           style: OutlinedButton.styleFrom(
             foregroundColor: LedgerColors.ink,
-            side: const BorderSide(color: LedgerColors.cardBorder),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            side: const BorderSide(color: LedgerColors.ink),
+            shape: const RoundedRectangleBorder(),
           ),
           child: const Text('Retry'),
         ),
@@ -86,7 +86,7 @@ class FilteredEmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _StateCard(
+    return _StateBlock(
       icon: Icons.filter_list_off_rounded,
       title: 'No matching employees',
       message: 'Try a different name or clear the active filters.',
@@ -96,8 +96,8 @@ class FilteredEmptyStateView extends StatelessWidget {
           onPressed: onClearFilters,
           style: OutlinedButton.styleFrom(
             foregroundColor: LedgerColors.ink,
-            side: const BorderSide(color: LedgerColors.ink),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            side: const BorderSide(color: LedgerColors.ink, width: 1.5),
+            shape: const RoundedRectangleBorder(),
           ),
           child: const Text('Clear filters'),
         ),
@@ -118,7 +118,7 @@ class ErrorStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _StateCard(
+    return _StateBlock(
       icon: Icons.cloud_off_rounded,
       title: 'Could not load the ledger',
       message: message,
@@ -130,9 +130,9 @@ class ErrorStateView extends StatelessWidget {
           label: const Text('Retry'),
           style: ElevatedButton.styleFrom(
             backgroundColor: LedgerColors.ink,
-            foregroundColor: LedgerColors.background,
+            foregroundColor: LedgerColors.surface,
             elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            shape: const RoundedRectangleBorder(),
           ),
         ),
       ],
@@ -140,8 +140,8 @@ class ErrorStateView extends StatelessWidget {
   }
 }
 
-class _StateCard extends StatelessWidget {
-  const _StateCard({
+class _StateBlock extends StatelessWidget {
+  const _StateBlock({
     required this.icon,
     required this.title,
     required this.message,
@@ -158,43 +158,37 @@ class _StateCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 44),
-      decoration: BoxDecoration(
-        color: LedgerColors.cardSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LedgerColors.cardBorder),
+      decoration: const BoxDecoration(
+        color: LedgerColors.surface,
+        border: Border(
+          top: BorderSide(color: LedgerColors.hairline),
+          bottom: BorderSide(color: LedgerColors.hairline),
+        ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: LedgerColors.background,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 24, color: LedgerColors.secondaryInk),
-          ),
-          const SizedBox(height: 16),
+          Icon(icon, size: 28, color: LedgerColors.secondaryInk),
+          const SizedBox(height: 14),
           Text(
             title,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontFamily: LedgerFonts.heading,
-              fontSize: 19,
+              fontFamily: LedgerFonts.display,
+              fontSize: 20,
               fontWeight: FontWeight.w700,
               color: LedgerColors.ink,
             ),
           ),
           const SizedBox(height: 8),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
+            constraints: const BoxConstraints(maxWidth: 360),
             child: Text(
               message,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontFamily: LedgerFonts.body,
-                fontSize: 14,
+                fontFamily: LedgerFonts.mono,
+                fontSize: 12.5,
                 height: 1.45,
                 color: LedgerColors.secondaryInk,
               ),

@@ -8,6 +8,7 @@ import '../widgets/employee_card.dart';
 import '../widgets/employee_details_sheet.dart';
 import '../widgets/employee_form_dialog.dart';
 import '../widgets/filter_toolbar.dart';
+import '../widgets/five_year_divider.dart';
 import '../widgets/ledger_header.dart';
 import '../widgets/state_views.dart';
 
@@ -47,10 +48,10 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: LedgerColors.background,
-      barrierColor: const Color(0x99101D35),
+      backgroundColor: LedgerColors.surface,
+      barrierColor: const Color(0x88111111),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        side: BorderSide(color: LedgerColors.ink, width: 1.5),
       ),
       constraints: const BoxConstraints(maxWidth: 460),
       builder: (sheetContext) => EmployeeDetailsSheet(
@@ -110,16 +111,16 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
         title: const Text(
           'Delete employee?',
           style: TextStyle(
-            fontFamily: LedgerFonts.heading,
-            fontWeight: FontWeight.w700,
+            fontFamily: LedgerFonts.display,
+            fontWeight: FontWeight.w800,
             color: LedgerColors.ink,
           ),
         ),
         content: Text(
           'Remove ${employee.name} from the ledger? This action cannot be undone.',
           style: const TextStyle(
-            fontFamily: LedgerFonts.body,
-            fontSize: 14,
+            fontFamily: LedgerFonts.mono,
+            fontSize: 12.5,
             height: 1.45,
             color: LedgerColors.secondaryInk,
           ),
@@ -128,7 +129,10 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
           TextButton(
             key: const Key('cancel_delete_button'),
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            style: TextButton.styleFrom(foregroundColor: LedgerColors.secondaryInk),
+            style: TextButton.styleFrom(
+              foregroundColor: LedgerColors.secondaryInk,
+              textStyle: const TextStyle(fontFamily: LedgerFonts.mono),
+            ),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -136,9 +140,13 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: ElevatedButton.styleFrom(
               backgroundColor: LedgerColors.destructive,
-              foregroundColor: Colors.white,
+              foregroundColor: LedgerColors.surface,
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: const RoundedRectangleBorder(),
+              textStyle: const TextStyle(
+                fontFamily: LedgerFonts.mono,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             child: const Text('Delete'),
           ),
@@ -165,107 +173,74 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
     widget.controller.clearFilters();
   }
 
-  int _columnCountForWidth(double width) {
-    if (width >= 1100) {
-      return 3;
-    }
-    if (width >= 700) {
-      return 2;
-    }
-    return 1;
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('add_employee_button'),
-        onPressed: _openAddDialog,
-        backgroundColor: LedgerColors.headerNavy,
-        foregroundColor: Colors.white,
-        elevation: 4,
-        shape: const StadiumBorder(),
-        icon: const Icon(Icons.add, size: 20),
-        label: const Text(
-          'Add',
-          style: TextStyle(
-            fontFamily: LedgerFonts.body,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      body: ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) {
-          final controller = widget.controller;
-          final filtered = controller.filteredEmployees;
-          final inactiveCount = controller.totalCount - controller.activeCount;
+      backgroundColor: LedgerColors.surface,
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final controller = widget.controller;
+            final filtered = controller.filteredEmployees;
+            final inactiveCount = controller.totalCount - controller.activeCount;
 
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final horizontalPadding = constraints.maxWidth >= 700 ? 28.0 : 16.0;
-              final columns = _columnCountForWidth(constraints.maxWidth);
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth > 960;
 
-              return RefreshIndicator(
-                color: LedgerColors.ink,
-                backgroundColor: LedgerColors.cardSurface,
-                onRefresh: controller.loadEmployees,
-                child: SingleChildScrollView(
-                  key: const Key('employee_scroll_view'),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  // Extra bottom padding guarantees the floating + Add button never covers the last card.
-                  padding: const EdgeInsets.only(bottom: 104),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LedgerHeader(
-                        totalCount: controller.totalCount,
-                        activeCount: controller.activeCount,
-                        veteranCount: controller.veteranCount,
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          horizontalPadding,
-                          18,
-                          horizontalPadding,
-                          0,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1280),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                FilterToolbar(
-                                  searchController: _searchController,
-                                  activeFilter: controller.activeFilter,
-                                  totalCount: controller.totalCount,
-                                  veteranCount: controller.veteranCount,
-                                  activeCount: controller.activeCount,
-                                  inactiveCount: inactiveCount,
-                                  onSearchChanged: controller.setSearchQuery,
-                                  onFilterChanged: controller.setFilter,
-                                  onClearFilters: _clearFilters,
+                return RefreshIndicator(
+                  color: LedgerColors.ink,
+                  backgroundColor: LedgerColors.surface,
+                  onRefresh: controller.loadEmployees,
+                  child: SingleChildScrollView(
+                    key: const Key('employee_scroll_view'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 36),
+                    child: Center(
+                      child: Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(maxWidth: 960),
+                        decoration: isWide
+                            ? const BoxDecoration(
+                                color: LedgerColors.surface,
+                                border: Border.symmetric(
+                                  vertical: BorderSide(color: LedgerColors.hairline),
                                 ),
-                                const SizedBox(height: 16),
-                                _buildBody(
-                                  controller: controller,
-                                  employees: filtered,
-                                  columns: columns,
-                                ),
-                              ],
+                              )
+                            : const BoxDecoration(color: LedgerColors.surface),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LedgerHeader(
+                              totalCount: controller.totalCount,
+                              veteranCount: controller.veteranCount,
+                              onAddEmployee: _openAddDialog,
                             ),
-                          ),
+                            FilterToolbar(
+                              searchController: _searchController,
+                              activeFilter: controller.activeFilter,
+                              totalCount: controller.totalCount,
+                              veteranCount: controller.veteranCount,
+                              activeCount: controller.activeCount,
+                              inactiveCount: inactiveCount,
+                              onSearchChanged: controller.setSearchQuery,
+                              onFilterChanged: controller.setFilter,
+                            ),
+                            _buildBody(
+                              controller: controller,
+                              employees: filtered,
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              );
-            },
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -273,7 +248,6 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
   Widget _buildBody({
     required EmployeeController controller,
     required List<Employee> employees,
-    required int columns,
   }) {
     if (controller.isLoading && !controller.hasLoaded) {
       return const LoadingStateView();
@@ -297,71 +271,29 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
       return FilteredEmptyStateView(onClearFilters: _clearFilters);
     }
 
-    const gap = 14.0;
-    final rows = <Widget>[];
-
-    for (var i = 0; i < employees.length; i += columns) {
-      final rowItems = employees.skip(i).take(columns).toList();
-      if (i > 0) {
-        rows.add(const SizedBox(height: gap));
-      }
-
-      if (columns == 1) {
-        final employee = rowItems.first;
-        rows.add(
-          EmployeeCard(
-            key: ValueKey('employee_card_${employee.id}'),
-            employee: employee,
-            index: i,
-            onTap: () => _openDetailsSheet(employee),
-          ),
-        );
-      } else {
-        rows.add(
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var col = 0; col < columns; col++) ...[
-                  if (col > 0) const SizedBox(width: gap),
-                  Expanded(
-                    child: col < rowItems.length
-                        ? EmployeeCard(
-                            key: ValueKey('employee_card_${rowItems[col].id}'),
-                            employee: rowItems[col],
-                            index: i + col,
-                            onTap: () => _openDetailsSheet(rowItems[col]),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      }
-    }
+    final cutoffDate = controller.fiveYearCutoff;
+    final aboveLine = employees
+        .where(controller.isOverFiveYears)
+        .toList();
+    final belowLine = employees
+        .where((employee) => !controller.isOverFiveYears(employee))
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (controller.errorMessage != null) ...[
+        if (controller.errorMessage != null)
           Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: LedgerColors.destructiveBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: LedgerColors.destructive),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            color: LedgerColors.destructiveBg,
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     controller.errorMessage!,
                     style: const TextStyle(
-                      fontFamily: LedgerFonts.body,
-                      fontSize: 13,
+                      fontFamily: LedgerFonts.mono,
+                      fontSize: 12.5,
                       color: LedgerColors.destructive,
                     ),
                   ),
@@ -374,8 +306,25 @@ class _EmployeeListScreenState extends State<EmployeeListScreen> {
               ],
             ),
           ),
-        ],
-        ...rows,
+        for (var i = 0; i < aboveLine.length; i++)
+          EmployeeCard(
+            key: ValueKey('employee_card_${aboveLine[i].id}'),
+            employee: aboveLine[i],
+            index: i,
+            cutoffDate: cutoffDate,
+            showBottomBorder: i < aboveLine.length - 1,
+            onTap: () => _openDetailsSheet(aboveLine[i]),
+          ),
+        FiveYearDivider(cutoffDate: cutoffDate),
+        for (var i = 0; i < belowLine.length; i++)
+          EmployeeCard(
+            key: ValueKey('employee_card_${belowLine[i].id}'),
+            employee: belowLine[i],
+            index: aboveLine.length + i,
+            cutoffDate: cutoffDate,
+            showBottomBorder: true,
+            onTap: () => _openDetailsSheet(belowLine[i]),
+          ),
       ],
     );
   }

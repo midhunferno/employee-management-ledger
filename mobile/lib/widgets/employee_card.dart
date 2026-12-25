@@ -2,236 +2,150 @@ import 'package:flutter/material.dart';
 
 import '../models/employee.dart';
 import '../theme/ledger_theme.dart';
-import 'tenure_ring_avatar.dart';
-import 'tenure_timeline.dart';
 
+/// Flat full-bleed ledger row matching the "five-year line" design.
+///
+/// Row background fills green ONLY when the backend returns `is_highlighted == true`.
 class EmployeeCard extends StatelessWidget {
   const EmployeeCard({
     super.key,
     required this.employee,
     required this.index,
+    required this.cutoffDate,
     required this.onTap,
+    this.showBottomBorder = true,
   });
 
   final Employee employee;
   final int index;
+  final String cutoffDate;
   final VoidCallback onTap;
+  final bool showBottomBorder;
 
   @override
   Widget build(BuildContext context) {
     final highlighted = employee.isHighlighted;
     final active = employee.isActive;
 
-    // Green is applied EXCLUSIVELY when backend marks `isHighlighted == true`.
-    final cardColor = highlighted
-        ? LedgerColors.veteranSurface
-        : (active ? LedgerColors.cardSurface : LedgerColors.inactiveSurface);
-    final borderColor = highlighted
-        ? LedgerColors.veteranAccent
-        : (active ? LedgerColors.cardBorder : LedgerColors.inactiveBorder);
-    final borderWidth = highlighted ? 1.5 : 1.0;
+    final rowBg = highlighted ? LedgerColors.veteranFill : LedgerColors.surface;
+    final dividerColor = highlighted
+        ? LedgerColors.veteranDivider
+        : LedgerColors.hairline;
 
-    final tenureColor =
-        highlighted ? LedgerColors.veteranAccent : LedgerColors.ink;
+    final yearColor = highlighted
+        ? LedgerColors.surface
+        : LedgerColors.mutedYear;
+    final nameColor = highlighted
+        ? LedgerColors.surface
+        : (active ? LedgerColors.ink : LedgerColors.inactiveInk);
+    final subtitleColor = highlighted
+        ? LedgerColors.veteranSubtitle
+        : LedgerColors.secondaryInk;
+    final tenureColor = highlighted
+        ? LedgerColors.surface
+        : (active ? LedgerColors.ink : LedgerColors.inactiveInk);
 
-    final cardContent = DecoratedBox(
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: [
-          BoxShadow(
-            color: highlighted
-                ? const Color(0x141B7F4B)
-                : const Color(0x0B14213D),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+    final row = Material(
+      color: rowBg,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          decoration: BoxDecoration(
+            border: showBottomBorder
+                ? Border(
+                    bottom: BorderSide(color: dividerColor, width: 1),
+                  )
+                : null,
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    TenureRingAvatar(
-                      initials: employee.initials,
-                      progress: employee.tenureRingProgress,
-                      isHighlighted: highlighted,
-                      size: 54,
-                      strokeWidth: 4.5,
-                      fontSize: 15,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            employee.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: LedgerFonts.body,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                              height: 1.2,
-                              color: LedgerColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${employee.designation} · ${employee.department}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: LedgerFonts.body,
-                              fontSize: 12.5,
-                              height: 1.3,
-                              color: LedgerColors.secondaryInk,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      employee.tenureLabel,
-                      style: TextStyle(
-                        fontFamily: LedgerFonts.heading,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        color: tenureColor,
-                      ),
-                    ),
-                  ],
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 62,
+                child: Text(
+                  employee.joiningYear,
+                  style: TextStyle(
+                    fontFamily: LedgerFonts.display,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    color: yearColor,
+                  ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(height: 12),
-                    TenureTimeline(
-                      progress: employee.timelineProgress,
-                      isHighlighted: highlighted,
-                      isActive: active,
+                    Text(
+                      employee.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: LedgerFonts.display,
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.18,
+                        letterSpacing: -0.2,
+                        color: nameColor,
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            employee.tenureCaption,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamily: LedgerFonts.body,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w400,
-                              color: LedgerColors.secondaryInk,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        if (highlighted)
-                          Container(
-                            key: Key('veteran_badge_${employee.id}'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: LedgerColors.veteranAccent,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.star_rounded,
-                                  size: 14,
-                                  color: Colors.white,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Veteran',
-                                  style: TextStyle(
-                                    fontFamily: LedgerFonts.body,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? LedgerColors.activePillBg
-                                  : LedgerColors.inactivePillBg,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              employee.statusLabel,
-                              style: TextStyle(
-                                fontFamily: LedgerFonts.body,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: active
-                                    ? LedgerColors.ink
-                                    : LedgerColors.secondaryInk,
-                              ),
-                            ),
-                          ),
-                      ],
+                    const SizedBox(height: 3),
+                    Text(
+                      employee.ledgerSubtitle(cutoffDate: cutoffDate),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: LedgerFonts.mono,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w400,
+                        height: 1.3,
+                        color: subtitleColor,
+                      ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                employee.tenureLabel,
+                style: TextStyle(
+                  fontFamily: LedgerFonts.mono,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: tenureColor,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
 
-    return _CardEntrance(index: index, child: cardContent);
+    return _RowEntrance(index: index, child: row);
   }
 }
 
-class _CardEntrance extends StatefulWidget {
-  const _CardEntrance({required this.index, required this.child});
+class _RowEntrance extends StatefulWidget {
+  const _RowEntrance({required this.index, required this.child});
 
   final int index;
   final Widget child;
 
   @override
-  State<_CardEntrance> createState() => _CardEntranceState();
+  State<_RowEntrance> createState() => _RowEntranceState();
 }
 
-class _CardEntranceState extends State<_CardEntrance> {
+class _RowEntranceState extends State<_RowEntrance> {
   bool _visible = false;
 
   @override
   void initState() {
     super.initState();
-    final delayMs = (widget.index.clamp(0, 8)) * 35;
+    final delayMs = (widget.index.clamp(0, 8)) * 30;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (delayMs == 0) {
         if (mounted) {
@@ -255,14 +169,9 @@ class _CardEntranceState extends State<_CardEntrance> {
 
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 340),
+      duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
-      child: AnimatedSlide(
-        offset: _visible ? Offset.zero : const Offset(0, 0.04),
-        duration: const Duration(milliseconds: 340),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+      child: widget.child,
     );
   }
 }

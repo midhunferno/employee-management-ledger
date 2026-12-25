@@ -82,6 +82,12 @@ class Employee {
 
   String get statusLabel => isActive ? 'Active' : 'Inactive';
 
+  /// 4-digit joining year shown in the left ledger column.
+  String get joiningYear {
+    final parts = joiningDate.split('-');
+    return parts.isNotEmpty && parts.first.length == 4 ? parts.first : joiningDate;
+  }
+
   /// Safe 1–2 uppercase character initials derived from `name`.
   String get initials {
     final parts = name
@@ -100,54 +106,40 @@ class Employee {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
-  /// Formats ISO `YYYY-MM-DD` as `25 Sep 2020` without any `DateTime.now()` math.
-  String get formattedJoiningDate {
-    final parts = joiningDate.split('-');
+  /// Formats ISO `YYYY-MM-DD` as `25 Sep 2020`.
+  static String formatIsoDateLabel(String isoDate, {bool uppercase = false}) {
+    final parts = isoDate.split('-');
     if (parts.length != 3) {
-      return joiningDate;
+      return uppercase ? isoDate.toUpperCase() : isoDate;
     }
     final year = int.tryParse(parts[0]);
     final month = int.tryParse(parts[1]);
     final day = int.tryParse(parts[2]);
     if (year == null || month == null || day == null || month < 1 || month > 12) {
-      return joiningDate;
+      return uppercase ? isoDate.toUpperCase() : isoDate;
     }
-    return '$day ${_monthNames[month - 1]} $year';
+    final monthLabel = _monthNames[month - 1];
+    final formatted = '$day $monthLabel $year';
+    return uppercase ? formatted.toUpperCase() : formatted;
   }
 
-  /// Ratio on a fixed 0–10y horizontal timeline (`5y` marker sits at `0.5`).
-  ///
-  /// When the backend marks an employee as highlighted right at `5y 0m`
-  /// (i.e., 5 years + 1 day), nudge the bar slightly past `0.5` so the visual
-  /// unmistakably crosses the 5-year threshold line.
-  double get timelineProgress {
-    if (isHighlighted && tenureYears == 5 && tenureMonths == 0) {
-      return 0.515;
-    }
-    final years = tenureYears + (tenureMonths / 12.0);
-    return (years / 10.0).clamp(0.0, 1.0);
-  }
+  String get formattedJoiningDate => formatIsoDateLabel(joiningDate);
 
-  /// Ring fill ratio toward the 5-year milestone (`1.0` for veterans or >= 5y).
-  /// Derived strictly from backend `tenure_years`, `tenure_months`, `is_highlighted`.
-  double get tenureRingProgress {
-    if (isHighlighted) {
-      return 1.0;
+  /// Subtitle rendered beneath the employee's name in the five-year line list.
+  String ledgerSubtitle({String? cutoffDate}) {
+    if (!isActive) {
+      return '$designation · Inactive';
     }
-    final totalMonths = (tenureYears * 12) + tenureMonths;
-    return (totalMonths / 60.0).clamp(0.0, 1.0);
-  }
-
-  /// Displays remaining months when an active non-veteran is within 12 months
-  /// of the 5-year milestone; otherwise shows the formatted joining date.
-  String get tenureCaption {
-    if (isActive && !isHighlighted) {
+    if (!isHighlighted && cutoffDate != null && joiningDate == cutoffDate) {
+      return '$designation · exactly 5 years';
+    }
+    if (!isHighlighted) {
       final remainingMonths = 60 - ((tenureYears * 12) + tenureMonths);
       if (remainingMonths >= 1 && remainingMonths <= 12) {
         final unit = remainingMonths == 1 ? 'month' : 'months';
-        return '$remainingMonths $unit to 5-year mark';
+        return '$designation · $remainingMonths $unit to go';
       }
     }
-    return 'Joined $formattedJoiningDate';
+    return designation;
   }
 }

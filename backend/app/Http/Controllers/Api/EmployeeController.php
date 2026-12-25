@@ -7,6 +7,7 @@ use App\Http\Requests\StoreEmployeeRequest;
 use App\Http\Requests\UpdateEmployeeRequest;
 use App\Http\Resources\EmployeeResource;
 use App\Models\Employee;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -16,11 +17,15 @@ class EmployeeController extends Controller
     public function index(): AnonymousResourceCollection
     {
         $employees = Employee::query()
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->orderBy('joining_date')
+            ->orderBy('name')
             ->get();
 
-        return EmployeeResource::collection($employees);
+        return EmployeeResource::collection($employees)->additional([
+            'meta' => [
+                'five_year_cutoff' => Carbon::today()->subYears(5)->toDateString(),
+            ],
+        ]);
     }
 
     public function show(Employee $employee): EmployeeResource
