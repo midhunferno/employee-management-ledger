@@ -1,0 +1,450 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tenure_ledger/main.dart';
+import 'package:tenure_ledger/models/employee.dart';
+import 'package:tenure_ledger/models/employee_payload.dart';
+import 'package:tenure_ledger/services/employee_api_service.dart';
+import 'package:tenure_ledger/theme/ledger_theme.dart';
+import 'package:tenure_ledger/widgets/employee_card.dart';
+
+class FakeEmployeeApiService extends EmployeeApiService {
+  FakeEmployeeApiService({
+    List<Employee>? initialEmployees,
+    this.fetchHandler,
+    this.createHandler,
+    this.updateHandler,
+    this.deleteHandler,
+  }) : _store = List<Employee>.of(initialEmployees ?? const []);
+
+  final List<Employee> _store;
+  Future<List<Employee>> Function()? fetchHandler;
+  Future<Employee> Function(EmployeePayload payload)? createHandler;
+  Future<Employee> Function(int id, EmployeePayload payload)? updateHandler;
+  Future<void> Function(int id)? deleteHandler;
+
+  int fetchCalls = 0;
+
+  @override
+  Future<List<Employee>> fetchEmployees() async {
+    fetchCalls += 1;
+    if (fetchHandler != null) {
+      return fetchHandler!();
+    }
+    return List<Employee>.of(_store);
+  }
+
+  @override
+  Future<Employee> createEmployee(EmployeePayload payload) async {
+    if (createHandler != null) {
+      return createHandler!(payload);
+    }
+    final created = Employee(
+      id: 100 + _store.length,
+      name: payload.name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      designation: payload.designation.trim(),
+      department: payload.department.trim(),
+      joiningDate: payload.joiningDate.trim(),
+      isActive: payload.isActive,
+      tenureYears: 6,
+      tenureMonths: 1,
+      isHighlighted: payload.isActive,
+    );
+    _store.add(created);
+    return created;
+  }
+
+  @override
+  Future<Employee> updateEmployee(int id, EmployeePayload payload) async {
+    if (updateHandler != null) {
+      return updateHandler!(id, payload);
+    }
+    final updated = Employee(
+      id: id,
+      name: payload.name.trim(),
+      email: payload.email.trim().toLowerCase(),
+      designation: payload.designation.trim(),
+      department: payload.department.trim(),
+      joiningDate: payload.joiningDate.trim(),
+      isActive: payload.isActive,
+      tenureYears: 5,
+      tenureMonths: 0,
+      isHighlighted: payload.isActive,
+    );
+    final idx = _store.indexWhere((e) => e.id == id);
+    if (idx >= 0) {
+      _store[idx] = updated;
+    }
+    return updated;
+  }
+
+  @override
+  Future<void> deleteEmployee(int id) async {
+    if (deleteHandler != null) {
+      return deleteHandler!(id);
+    }
+    _store.removeWhere((e) => e.id == id);
+  }
+}
+
+List<Employee> _sampleEmployees() => const [
+  Employee(
+    id: 1,
+    name: 'Tomasz Kowalski',
+    email: 'tomasz@tenureledger.example',
+    designation: 'Staff Backend Engineer',
+    department: 'Engineering',
+    joiningDate: '2020-09-25',
+    isActive: true,
+    tenureYears: 6,
+    tenureMonths: 3,
+    isHighlighted: true,
+  ),
+  Employee(
+    id: 2,
+    name: 'David Okafor',
+    email: 'david@tenureledger.example',
+    designation: 'Principal Architect',
+    department: 'Engineering',
+    joiningDate: '2017-12-25',
+    isActive: false,
+    tenureYears: 9,
+    tenureMonths: 0,
+    isHighlighted: false,
+  ),
+  Employee(
+    id: 3,
+    name: 'Daniel Cho',
+    email: 'daniel@tenureledger.example',
+    designation: 'Senior Product Manager',
+    department: 'Product',
+    joiningDate: '2021-12-25',
+    isActive: true,
+    tenureYears: 5,
+    tenureMonths: 0,
+    isHighlighted: false,
+  ),
+];
+
+BoxDecoration _cardDecorationFor(WidgetTester tester, int employeeId) {
+  final cardFinder = find.byKey(ValueKey('employee_card_$employeeId'));
+  final containerFinder = find.descendant(
+    of: cardFinder,
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).borderRadius ==
+              BorderRadius.circular(12),
+    ),
+  );
+  final container = tester.widget<Container>(containerFinder.first);
+  return container.decoration! as BoxDecoration;
+}
+
+void main() {
+  testWidgets('highlighted card uses green background, green border, and veteran badge while others do not', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    // Highlighted veteran card (id: 1)
+    final veteranDecoration = _cardDecorationFor(tester, 1);
+    expect(veteranDecoration.color, LedgerColors.veteranSurface);
+    final veteranBorder = veteranDecoration.border! as Border;
+    expect(veteranBorder.top.color, LedgerColors.veteranAccent);
+    expect(veteranBorder.top.width, 1.5);
+    expect(find.byKey(const Key('veteran_badge_1')), findsOneWidget);
+    expect(find.text('5+ Year Veteran'), findsOneWidget);
+    expect(find.text('6y 3m'), findsOneWidget);
+    expect(find.text('5y'), findsNWidgets(3));
+
+    // Inactive long-tenured card (id: 2) — muted, NO green, NO badge
+    final inactiveDecoration = _cardDecorationFor(tester, 2);
+    expect(inactiveDecoration.color, LedgerColors.inactiveSurface);
+    expect(find.byKey(const Key('veteran_badge_2')), findsNothing);
+    expect(find.text('Inactive'), findsNWidgets(2)); // Filter chip + card label
+
+    // Active exactly 5y card (id: 3) — white, neutral border, NO green, NO badge
+    final activeDecoration = _cardDecorationFor(tester, 3);
+    expect(activeDecoration.color, LedgerColors.cardSurface);
+    final activeBorder = activeDecoration.border! as Border;
+    expect(activeBorder.top.color, LedgerColors.cardBorder);
+    expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
+
+    // Header KPIs show full counts
+    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kpi_active')), matching: find.text('2')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kpi_veterans')), matching: find.text('1')), findsOneWidget);
+  });
+
+  testWidgets('search and filter chips work and keep KPI totals reflecting the full dataset', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    // Veterans chip
+    await tester.tap(find.byKey(const Key('filter_chip_veterans')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsOneWidget);
+    expect(find.text('Tomasz Kowalski'), findsOneWidget);
+    // KPI Total still reflects full dataset (3)
+    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('3')), findsOneWidget);
+
+    // Inactive chip
+    await tester.tap(find.byKey(const Key('filter_chip_inactive')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsOneWidget);
+    expect(find.text('David Okafor'), findsOneWidget);
+
+    // Active chip + trimmed case-insensitive search
+    await tester.tap(find.byKey(const Key('filter_chip_active')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('search_field')), '  daniel  ');
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsOneWidget);
+    expect(find.text('Daniel Cho'), findsOneWidget);
+
+    // Non-matching search -> filtered-empty view + Clear filters restores all 3
+    await tester.enterText(find.byKey(const Key('search_field')), 'zzzzz');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching employees'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('clear_filters_button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EmployeeCard), findsNWidgets(3));
+  });
+
+  testWidgets('add employee flow validates input, shows server 422 errors, and inserts backend response', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var attempt = 0;
+    final service = FakeEmployeeApiService(
+      initialEmployees: _sampleEmployees(),
+      createHandler: (payload) async {
+        attempt += 1;
+        if (attempt == 1) {
+          throw const ValidationException(
+            'Duplicate email',
+            {'email': 'The email has already been taken.'},
+          );
+        }
+        return Employee(
+          id: 99,
+          name: payload.name.trim(),
+          email: payload.email.trim(),
+          designation: payload.designation.trim(),
+          department: payload.department.trim(),
+          joiningDate: payload.joiningDate.trim(),
+          isActive: payload.isActive,
+          tenureYears: 7,
+          tenureMonths: 2,
+          isHighlighted: true,
+        );
+      },
+    );
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('add_employee_button')));
+    await tester.pumpAndSettle();
+
+    // Empty submit triggers client validation
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Name is required.'), findsOneWidget);
+
+    // Fill valid fields — first submit returns 422 from server
+    await tester.enterText(find.byKey(const Key('form_name_field')), 'Maya Lin');
+    await tester.enterText(find.byKey(const Key('form_email_field')), 'taken@tenureledger.example');
+    await tester.enterText(find.byKey(const Key('form_designation_field')), 'Staff Designer');
+    await tester.enterText(find.byKey(const Key('form_department_field')), 'Design');
+    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '2019-10-25');
+
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('The email has already been taken.'), findsOneWidget);
+
+    // Fix email and submit again -> dialog closes and card + KPIs update
+    await tester.enterText(find.byKey(const Key('form_email_field')), 'maya@tenureledger.example');
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maya Lin'), findsOneWidget);
+    expect(find.byKey(const Key('veteran_badge_99')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('4')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('kpi_veterans')), matching: find.text('2')), findsOneWidget);
+  });
+
+  testWidgets('edit employee flow updates card and highlight state from backend response', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(
+      initialEmployees: _sampleEmployees(),
+      updateHandler: (id, payload) async {
+        expect(id, 3);
+        return Employee(
+          id: 3,
+          name: payload.name.trim(),
+          email: payload.email.trim(),
+          designation: payload.designation.trim(),
+          department: payload.department.trim(),
+          joiningDate: payload.joiningDate.trim(),
+          isActive: payload.isActive,
+          tenureYears: 5,
+          tenureMonths: 0,
+          isHighlighted: true, // Server promotes Daniel after date change
+        );
+      },
+    );
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('edit_employee_3')));
+    await tester.pumpAndSettle();
+
+    // Form is pre-filled
+    expect(find.widgetWithText(TextFormField, 'Daniel Cho'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('form_joining_date_field')), '2021-12-24');
+    await tester.tap(find.byKey(const Key('form_save_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('veteran_badge_3')), findsOneWidget);
+    expect(_cardDecorationFor(tester, 3).color, LedgerColors.veteranSurface);
+    expect(find.descendant(of: find.byKey(const Key('kpi_veterans')), matching: find.text('2')), findsOneWidget);
+  });
+
+  testWidgets('delete employee flow supports cancel and confirm', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(initialEmployees: _sampleEmployees());
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    // Cancel keeps card intact
+    await tester.tap(find.byKey(const Key('delete_employee_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cancel_delete_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('David Okafor'), findsOneWidget);
+
+    // Confirm removes card and updates KPI counts
+    await tester.tap(find.byKey(const Key('delete_employee_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm_delete_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('David Okafor'), findsNothing);
+    expect(find.descendant(of: find.byKey(const Key('kpi_total')), matching: find.text('2')), findsOneWidget);
+  });
+
+  testWidgets('renders loading, error with working retry, and empty states', (tester) async {
+    final completer = Completer<List<Employee>>();
+    var phase = 0;
+
+    final service = FakeEmployeeApiService(
+      fetchHandler: () {
+        if (phase == 0) {
+          phase = 1;
+          return completer.future;
+        }
+        return Future<List<Employee>>.value(const []);
+      },
+    );
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pump();
+
+    // Loading state
+    expect(find.text('Loading employees...'), findsOneWidget);
+
+    // Error state
+    completer.completeError(const ApiException('Server is offline.'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load the ledger'), findsOneWidget);
+    expect(find.text('Server is offline.'), findsOneWidget);
+
+    // Retry loads empty list cleanly
+    await tester.tap(find.byKey(const Key('retry_button')));
+    await tester.pumpAndSettle();
+    expect(service.fetchCalls, 2);
+    expect(find.text('No employees yet'), findsOneWidget);
+  });
+
+  testWidgets('renders cleanly without overflow at 360px phone width', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeEmployeeApiService(
+      initialEmployees: const [
+        Employee(
+          id: 1,
+          name: 'Alexandria Bartholomeo-Fernandez',
+          email: 'alexandria.bartholomeo.fernandez@very-long-company-domain.example',
+          designation: 'Principal Distributed Systems Architect',
+          department: 'Platform Engineering',
+          joiningDate: '2019-03-14',
+          isActive: true,
+          tenureYears: 7,
+          tenureMonths: 9,
+          isHighlighted: true,
+        ),
+        Employee(
+          id: 2,
+          name: 'David Okafor',
+          email: 'david.okafor@tenureledger.example',
+          designation: 'Principal Architect',
+          department: 'Engineering',
+          joiningDate: '2017-12-25',
+          isActive: false,
+          tenureYears: 9,
+          tenureMonths: 0,
+          isHighlighted: false,
+        ),
+        Employee(
+          id: 3,
+          name: 'Daniel Cho',
+          email: 'daniel.cho@tenureledger.example',
+          designation: 'Senior Product Manager',
+          department: 'Product',
+          joiningDate: '2021-12-25',
+          isActive: true,
+          tenureYears: 5,
+          tenureMonths: 0,
+          isHighlighted: false,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(TenureLedgerApp(apiService: service));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Tenure Ledger'), findsOneWidget);
+    expect(find.byKey(const Key('veteran_badge_1')), findsOneWidget);
+    expect(find.byKey(const Key('veteran_badge_2')), findsNothing);
+    expect(find.byKey(const Key('veteran_badge_3')), findsNothing);
+  });
+}
