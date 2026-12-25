@@ -127,4 +127,27 @@ class Employee {
     final years = tenureYears + (tenureMonths / 12.0);
     return (years / 10.0).clamp(0.0, 1.0);
   }
+
+  /// Ring fill ratio toward the 5-year milestone (`1.0` for veterans or >= 5y).
+  /// Derived strictly from backend `tenure_years`, `tenure_months`, `is_highlighted`.
+  double get tenureRingProgress {
+    if (isHighlighted) {
+      return 1.0;
+    }
+    final totalMonths = (tenureYears * 12) + tenureMonths;
+    return (totalMonths / 60.0).clamp(0.0, 1.0);
+  }
+
+  /// Displays remaining months when an active non-veteran is within 12 months
+  /// of the 5-year milestone; otherwise shows the formatted joining date.
+  String get tenureCaption {
+    if (isActive && !isHighlighted) {
+      final remainingMonths = 60 - ((tenureYears * 12) + tenureMonths);
+      if (remainingMonths >= 1 && remainingMonths <= 12) {
+        final unit = remainingMonths == 1 ? 'month' : 'months';
+        return '$remainingMonths $unit to 5-year mark';
+      }
+    }
+    return 'Joined $formattedJoiningDate';
+  }
 }

@@ -10,32 +10,40 @@ class LedgerColors {
 
   static const Color background = Color(0xFFF6F3EC);
   static const Color ink = Color(0xFF14213D);
+  static const Color headerNavy = Color(0xFF101D35);
+  static const Color headerDivider = Color(0xFF253450);
+  static const Color headerMutedText = Color(0xFFC2CCE0);
+  static const Color headerRingTrack = Color(0xFF2B3B59);
+  static const Color headerRingAccent = Color(0xFF4BE089);
   static const Color secondaryInk = Color(0xFF525C70);
 
-  static const Color cardSurface = Color(0xFFFFFFFF);
-  static const Color cardBorder = Color(0xFFE2DDD2);
-  static const Color divider = Color(0xFFE6E0D4);
+  static const Color cardSurface = Color(0xFFFCFBF8);
+  static const Color cardBorder = Color(0xFFE4DDD0);
+  static const Color divider = Color(0xFFEAE4D8);
 
-  static const Color inactiveSurface = Color(0xFFF0EDE6);
-  static const Color inactiveBorder = Color(0xFFD9D3C7);
+  static const Color inactiveSurface = Color(0xFFFAF7F1);
+  static const Color inactiveBorder = Color(0xFFE2DCD0);
   static const Color inactiveInk = Color(0xFF3E4759);
   static const Color inactiveAvatarBg = Color(0xFFDAD5CA);
-  static const Color inactiveFill = Color(0xFF8A8F99);
+  static const Color inactiveFill = Color(0xFF4D5D79);
 
-  static const Color activePillBg = Color(0xFFEAE6DC);
-  static const Color inactivePillBg = Color(0xFFE5E1D8);
-  static const Color neutralTrack = Color(0xFFDDD7CA);
-  static const Color neutralMarker = Color(0xFF525C70);
+  static const Color slateAccent = Color(0xFF4D5D79);
+  static const Color ringTrackNeutral = Color(0xFFDCD8CE);
+  static const Color activePillBg = Color(0xFFEFECE4);
+  static const Color inactivePillBg = Color(0xFFEDE8DE);
+  static const Color neutralTrack = Color(0xFFE5E0D5);
+  static const Color neutralMarker = Color(0xFF14213D);
 
   // Reserved EXCLUSIVELY for highlighted (active, > 5 years) employee cards.
-  static const Color veteranSurface = Color(0xFFE4F4E8);
+  static const Color veteranSurface = Color(0xFFE7F6EB);
   static const Color veteranAccent = Color(0xFF1B7F4B);
-  static const Color veteranDarkInk = Color(0xFF145E37);
-  static const Color veteranTrack = Color(0xFFC8DEC9);
+  static const Color veteranDarkInk = Color(0xFF14643B);
+  static const Color veteranTrack = Color(0xFFC4E2CC);
   static const Color veteranDivider = Color(0xFFC5DFCA);
 
   // Used only for destructive confirmation and form validation errors.
   static const Color destructive = Color(0xFFB42318);
+  static const Color destructiveSoftBg = Color(0xFFFAF4F2);
   static const Color destructiveBg = Color(0xFFFDF2F2);
 }
 

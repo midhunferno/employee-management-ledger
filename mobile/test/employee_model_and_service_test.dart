@@ -95,6 +95,29 @@ void main() {
       );
       expect(blankName.initials, '?');
       expect(blankName.timelineProgress, 1.0);
+      expect(blankName.tenureRingProgress, 1.0);
+
+      final almostVeteran = Employee.fromJson(
+        _sampleJson(
+          isActive: true,
+          isHighlighted: false,
+          tenureYears: 4,
+          tenureMonths: 4,
+        ),
+      );
+      expect(almostVeteran.tenureCaption, '8 months to 5-year mark');
+      expect(almostVeteran.tenureRingProgress, closeTo(52 / 60, 0.001));
+
+      final exactFiveYears = Employee.fromJson(
+        _sampleJson(
+          joiningDate: '2021-12-25',
+          isActive: true,
+          isHighlighted: false,
+          tenureYears: 5,
+          tenureMonths: 0,
+        ),
+      );
+      expect(exactFiveYears.tenureCaption, 'Joined 25 Dec 2021');
     });
   });
 
