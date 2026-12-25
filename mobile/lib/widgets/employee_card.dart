@@ -32,9 +32,15 @@ class EmployeeCard extends StatelessWidget {
         ? LedgerColors.veteranDivider
         : LedgerColors.hairline;
 
-    final yearColor = highlighted
+    final avatarBg = highlighted
+        ? const Color(0x26FFFFFF)
+        : LedgerColors.subtleSurface;
+    final avatarBorder = highlighted
         ? LedgerColors.surface
-        : LedgerColors.mutedYear;
+        : (active ? LedgerColors.ink : LedgerColors.border);
+    final avatarFg = highlighted
+        ? LedgerColors.surface
+        : (active ? LedgerColors.ink : LedgerColors.inactiveInk);
     final nameColor = highlighted
         ? LedgerColors.surface
         : (active ? LedgerColors.ink : LedgerColors.inactiveInk);
@@ -61,20 +67,29 @@ class EmployeeCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              SizedBox(
-                width: 62,
+              Container(
+                key: Key('employee_avatar_${employee.id}'),
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: avatarBg,
+                  border: Border.all(
+                    color: avatarBorder,
+                    width: highlighted || active ? 1.5 : 1.0,
+                  ),
+                ),
                 child: Text(
-                  employee.joiningYear,
+                  employee.initials,
                   style: TextStyle(
                     fontFamily: LedgerFonts.display,
-                    fontSize: 22,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                    color: yearColor,
+                    color: avatarFg,
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

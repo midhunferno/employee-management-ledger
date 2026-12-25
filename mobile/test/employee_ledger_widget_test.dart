@@ -193,6 +193,12 @@ void main() {
     expect(tester.getRect(find.byKey(const ValueKey('employee_card_3'))).top, greaterThanOrEqualTo(dividerTop));
     expect(tester.getRect(find.byKey(const ValueKey('employee_card_4'))).top, greaterThanOrEqualTo(dividerTop));
 
+    // Initials avatar replaces joining year column on each row
+    expect(find.byKey(const Key('employee_avatar_1')), findsOneWidget);
+    expect(find.text('TK'), findsOneWidget);
+    expect(find.text('DO'), findsOneWidget);
+    expect(find.text('2020'), findsNothing);
+
     // Only is_highlighted == true (Tomasz, id: 1) fills green
     expect(_rowBackgroundFor(tester, 1), LedgerColors.veteranFill);
     expect(_rowBackgroundFor(tester, 2), LedgerColors.surface);
