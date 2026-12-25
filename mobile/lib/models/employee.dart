@@ -128,7 +128,7 @@ class Employee {
   /// Subtitle rendered beneath the employee's name in the five-year line list.
   String ledgerSubtitle({String? cutoffDate}) {
     if (!isActive) {
-      return '$designation · Inactive';
+      return designation;
     }
     if (!isHighlighted && cutoffDate != null && joiningDate == cutoffDate) {
       return '$designation · exactly 5 years';

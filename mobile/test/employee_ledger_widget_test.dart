@@ -229,8 +229,15 @@ void main() {
     expect(_rowBackgroundFor(tester, 3), LedgerColors.surface);
     expect(_rowBackgroundFor(tester, 4), LedgerColors.surface);
 
+    // Highlighted Active/Inactive badge renders on every row
+    expect(find.byKey(const Key('employee_status_1')), findsOneWidget);
+    expect(find.byKey(const Key('employee_status_2')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('employee_status_1')), matching: find.text('Active')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('employee_status_2')), matching: find.text('Inactive')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('employee_status_3')), matching: find.text('Active')), findsOneWidget);
+
     // Monospace status subtitles match reference
-    expect(find.text('Principal Architect · Inactive'), findsOneWidget);
+    expect(find.text('Principal Architect'), findsOneWidget);
     expect(find.text('Senior Product Manager · exactly 5 years'), findsOneWidget);
     expect(find.text('Developer · 8 months to go'), findsOneWidget);
   });

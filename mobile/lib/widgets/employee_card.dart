@@ -125,14 +125,52 @@ class EmployeeCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Text(
-                employee.tenureLabel,
-                style: TextStyle(
-                  fontFamily: LedgerFonts.mono,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: tenureColor,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    employee.tenureLabel,
+                    style: TextStyle(
+                      fontFamily: LedgerFonts.mono,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: tenureColor,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Container(
+                    key: Key('employee_status_${employee.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: highlighted
+                          ? LedgerColors.surface
+                          : (active
+                              ? LedgerColors.ink
+                              : LedgerColors.subtleSurface),
+                      border: active
+                          ? null
+                          : Border.all(color: LedgerColors.border),
+                    ),
+                    child: Text(
+                      employee.statusLabel,
+                      style: TextStyle(
+                        fontFamily: LedgerFonts.mono,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
+                        color: highlighted
+                            ? LedgerColors.veteranFill
+                            : (active
+                                ? LedgerColors.surface
+                                : LedgerColors.secondaryInk),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

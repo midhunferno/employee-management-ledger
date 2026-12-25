@@ -84,7 +84,7 @@ void main() {
       expect(singleWord.statusLabel, 'Inactive');
       expect(
         singleWord.ledgerSubtitle(cutoffDate: '2021-12-25'),
-        'Staff Backend Engineer · Inactive',
+        'Staff Backend Engineer',
       );
 
       final blankName = Employee.fromJson(
